@@ -14,19 +14,52 @@
   <a href="https://github.com/samsara59/Tongue2Heart" target="_blank" rel="noopener noreferrer"><i data-icon="git"></i>GitHub<i data-icon="arrow"></i></a></nav>
 </div></header>
 <main class="wrap">
-<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 03</div>
-<h1>从舌象生成三维全心模型</h1>
-<p>一次生成四个心腔、心肌、左心耳和主要血管。点选舌面，查看各结构的变化。仅供无配对生成研究，无法还原本人心脏或诊断疾病。</p></div>
+<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 04</div>
+<h1>从一张舌照生成三维全心</h1>
+<p>固定中央对应中央、外缘对应外缘，比较上下与左右的四种组合。每组都生成 11 个结构。无同人配对，仅供研究，无法据此诊断。</p></div>
 </div>
+<section class="selection" aria-label="本图方向优选">
+  <div><h2 id="ranking">正在比较四个方向…</h2><p id="rankingNote">使用同一张舌照和零噪声输入评分。</p></div>
+  <div class="switchView">
+    <button id="best" aria-pressed="true" disabled>本图优选</button>
+    <button id="viewFour" aria-pressed="false" disabled>四组并排</button>
+  </div>
+</section>
 <div class="workspace">
+<div class="mainViews">
+<section class="comparePanel" aria-label="四种映射的全心对比">
+  <div class="section-title"><h2>同图对照 <span id="seedTag"></span></h2>
+    <button id="heatToggle" aria-pressed="false" disabled>显示与 A 的差异</button></div>
+  <div id="directions" role="group" aria-label="选择方向查看三维全心">
+    <button id="dirA" disabled aria-pressed="false"><span><b>A</b><em></em></span>
+      <canvas width="432" height="376" aria-label="上下同向 · 左右同向全心"></canvas>
+      <strong>上下同向 · 左右同向</strong><small>正在生成…</small></button>
+    <button id="dirB" disabled aria-pressed="false"><span><b>B</b><em></em></span>
+      <canvas width="432" height="376" aria-label="上下反向 · 左右同向全心"></canvas>
+      <strong>上下反向 · 左右同向</strong><small>正在生成…</small></button>
+    <button id="dirC" disabled aria-pressed="false"><span><b>C</b><em></em></span>
+      <canvas width="432" height="376" aria-label="上下同向 · 左右反向全心"></canvas>
+      <strong>上下同向 · 左右反向</strong><small>正在生成…</small></button>
+    <button id="dirD" disabled aria-pressed="false"><span><b>D</b><em></em></span>
+      <canvas width="432" height="376" aria-label="上下反向 · 左右反向全心"></canvas>
+      <strong>上下反向 · 左右反向</strong><small>正在生成…</small></button>
+  </div>
+  <div id="heatLegend" hidden>0 mm <i></i> <span></span></div>
+  <p id="difference" aria-live="polite"></p>
+  <p class="directionsNote">上指舌根侧和全心投影上部，左右按正面图像读。点选任一组，在大图中旋转查看。</p>
+  <details><summary>查看六组两两差异与验证、测试分数</summary>
+    <div id="diffTable"></div><pre id="scores"></pre>
+    <p>分数为标准化的区域水平偏移误差，越低越符合几何假设。默认方向按当前舌照的零噪声误差选出，不能证明人体映射。</p>
+  </details>
+</section>
 <section class="stage" aria-label="三维心脏交互视图">
   <div class="grid"></div><div class="shadow"></div>
   <canvas id="scene" aria-label="可旋转和缩放的心脏网格"></canvas>
   <div id="markers"></div>
   <div class="top"><div class="modes">
-    <button id="ref" aria-pressed="false">人群均值</button><button id="mapped" aria-pressed="true">生成结果</button>
+    <button id="ref" aria-pressed="false">人群均值</button><button id="mapped" aria-pressed="true">生成结果</button><button id="deviation" aria-pressed="true">形态偏离</button>
   </div><button id="download" class="outline" disabled><i data-icon="save"></i>导出 OBJ</button></div>
-  <div id="loading" role="status">正在加载全心形状模型和可逆网络…</div>
+  <div id="loading" role="status">正在加载全心网格与四组生成器…</div>
   <div class="views">
     <button id="wire" title="切换线框" aria-label="切换线框" aria-pressed="false"><i data-icon="mesh"></i></button>
     <button id="cut" title="切换半透明视图" aria-label="切换半透明视图" aria-pressed="false"><i data-icon="layers"></i></button><hr>
@@ -35,6 +68,7 @@
     <button id="reset" title="复位视角" aria-label="复位视角"><i data-icon="reset"></i></button>
   </div>
   <div class="legend"><span>左心室与心肌</span><span>右心室</span><span>左心房</span><span>右心房</span></div>
+  <div id="refScale" hidden>0 <i></i> P95 <b></b> 超过 P95</div>
   <div id="scale" hidden>变化小 <i></i> 变化大</div>
   <div class="guidance"><i data-icon="move"></i>拖动旋转 · 滚轮或双指缩放</div>
   <section class="scenario">
@@ -43,6 +77,7 @@
   </section>
   <div class="strength"><label for="strength">均值到样本</label><input type="range" id="strength" min="0" max="100" value="100"><output id="amount" for="strength">100%</output></div>
 </section>
+</div>
 <aside>
 <section class="input">
   <div class="section-title"><h2>舌象输入</h2><span class="privacy"><i data-icon="lock"></i>浏览器本地处理</span></div>
@@ -62,6 +97,12 @@
   <p id="credit" hidden>公开示例图 · <a href="https://commons.wikimedia.org/wiki/File:Lingua_Plicata.jpg">Evcimik · CC0 ↗</a></p>
   <button id="restore" hidden>查看公开舌照示例</button>
   <p class="status" id="status" role="status" hidden></p>
+</section>
+<section class="reference">
+  <div class="section-title"><h2>形态偏离</h2><span class="tag" id="referenceId"></span></div>
+  <p id="referenceInfo">正在读取 383 例 CT 的形态分布…</p>
+  <div id="rankingParts"></div>
+  <p class="note">按结构的平均顶点距离排序，可点选查看。P95 是 383 例训练网格中各对应顶点距均值的第 95 百分位。颜色表示相对距离，不能判断病变或缺陷。</p>
 </section>
 <section class="pairs">
   <div class="section-title"><h2>舌面局部影响</h2><span id="origin" class="tag">示意图</span></div>
@@ -95,21 +136,25 @@
 </main>
 <dialog id="dialog">
 <form method="dialog"><button aria-label="关闭"><i data-icon="close"></i></button></form>
-<div class="eyebrow">METHODS / 03</div><h2>模型学到了什么？</h2>
-<p>模型用 383 例 CT 网格共同学习 11 个结构的变化。从舌体轮廓、纹理、裂纹和齿痕响应提取 28 个特征，加上 4 个随机数，预测 32 个形状参数。训练时比较两组样本的分布，没有患者级配对。</p>
+<div class="eyebrow">METHODS / 04</div><h2>模型学到了什么？</h2>
+<p>用 383 例 CT 网格学习 11 个结构的共同变化。舌面和平均全心的正面投影各分 4 行 6 列。每行从左到右为外缘、过渡、中央、中央、过渡、外缘。固定分区后，中央输入只能直接影响投影的中间一半，外缘只能直接影响外侧两个四分之一区域。中央不等同于室间隔。</p>
+<p>每格提取 12 个轮廓、纹理、裂纹及齿痕统计量。四个独立生成器按不同方向对齐，使用最优传输比较无配对舌照与 CT 的局部水平偏移分布。每格学习 32 个形状系数，按顶点平滑混合，加上同一组随机输入带来的变化，合成完整网格。</p>
+<h3>如何选择本图结果</h3>
+<p>每个方向都用零随机输入生成一次。对 24 格分别比较舌照的标准化水平偏移和生成网格的标准化水平偏移，以均方根误差最小者为本图优选。这条几何原则由实验设定。优选只表示四组中最符合该原则，没有本人的参考心脏。换样本时沿用这个方向，点「本图优选」可回到零噪声结果。</p>
+<p>形态偏离图按每个生成顶点距均值的距离除以该点的训练集 P95 着色。蓝色接近均值，绿色为一半，黄色接近 P95，橙色超过 P95。训练集未按健康状态筛选，逐点比较没有校正多重检验，超出或未超出都不能用于诊断。选点后改看局部遮挡响应，尺度由该次遮挡决定。</p>
 <h3>全心形状测试</h3>
 <div id="heartMetrics">正在读取全心结果…</div>
 <p>此项测试给模型完整的外部心脏网格，测量压缩再还原的误差。模型未单独生成瓣膜、冠状动脉或心动周期。</p>
 <h3>齿痕假设如何检验</h3>
 <p>基础模型没有任何“齿痕越明显心脏就越大”的约束。可选对照只将齿痕响应图减半，再用同一随机输入生成。全心尺度是 11 个结构所有顶点到其共同中心的均方根距离。结果可正可负，仅反映模型行为。</p>
-<h3>生成与逆变换测试</h3>
+<h3>四个方向的几何拟合</h3>
 <div id="generationMetrics">正在读取生成结果…</div>
-<p>位移反映模型对输入变化的反应。可逆误差衡量从基础组形状参数找回压缩特征与随机数的精度。两项指标都无法衡量本人心脏的重建误差。</p>
+<p>用零噪声比较舌面分区与生成全心分区的标准化水平偏移，报告均方根误差。C 和 D 在公开实验中的测试误差差值区间包含零。页面四图使用相同的采样、相机和缩放，差异热图按各顶点到 A 对应顶点的距离着色，蓝色最小，红色最大。</p>
 <h3>舌象识别测试</h3>
 <div id="metrics">正在读取评估结果…</div>
 <p>AUROC 衡量区分有无标注的能力，AP 为平均精确率。分数未经概率校准。不同数据集中可能有同一人的不同照片，也未验证随手拍或非舌象输入。</p>
 <h3>怎么看热图</h3>
-<p>点击齿痕或裂纹编号，分别清零该点附近的齿痕或裂纹特征。五区和自由选点会同时清零四种特征。保持随机数不变，两次完整生成结果的顶点距离决定热图颜色，红色表示本次变化最大。距离使用统计模型的毫米单位。</p>
+<p>点击齿痕或裂纹编号，分别清零该点所在分区内附近的齿痕或裂纹特征。五区和自由选点会同时清零四种特征。保持随机数不变，两次完整生成结果的顶点距离决定热图颜色，红色表示本次变化最大。距离使用统计模型的毫米单位。</p>
 <p>标记可以重叠，点击列表可单独查看。虚线提示背向视角的点，内膜可通过半透明视图查看。滑块只影响网格显示和 OBJ 导出，数值与热图均按完整生成结果计算。下拉菜单能单独查看每个结构，OBJ 始终包含全部 11 个结构。</p>
 <p class="callout">训练时没有同一人的舌照与心脏影像。多个映射都可以满足训练目标，遮挡结果仅反映生成器行为，无法证明齿痕或其他舌象对应心脏缺陷。</p>
 <p>训练数据包含 TMC-Tongue、SM-Tongue、TonguExpert、Tongueset3、BioHit 和 Tongue2021。<a href="https://github.com/samsara59/Tongue2Heart/blob/main/THIRD_PARTY.md">数据来源与许可 ↗</a></p>

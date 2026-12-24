@@ -26,10 +26,108 @@ for(const node of document.querySelectorAll('[data-icon]')){
 }
 const example={ratio:1.12,scallop:.61,fissure:.76,branch:.52,texture:.42};
 let viewer,data=null,generated=true,wire=false,cut=false,overlay=true,revision=0;
-let active=-1,seed=42,adding=false,pairs=[];
+let active=-1,seed=0,adding=false,pairs=[];
 let kind='marks',exampleInput=demo(),probe=[],cracks=fissureSamples(null);
 const field=()=>data?.condition||exampleInput;
 let result=null,stamp='',serial=0,identifier=0;
+let choices,direction,bestIndex,comparison,showHeat=false,highlight=true,photoId=-1;
+const sampling=()=>seed?'采样 '+seed:'零噪声';
+const overview=enabled=>{
+  document.body.classList.toggle('comparing',enabled);
+  pressed('viewFour',enabled);
+  pressed('best',!enabled&&bestIndex===direction&&!seed&&generated&&Number($('strength').value)===100);
+};
+$('viewFour').onclick=()=>overview(true);
+$('best').onclick=()=>{
+  seed=0;highlight=true;direction=bestIndex;cut=false;active=-1;generated=true;showHeat=false;
+  $('strength').value=100;$('structure').value='all';viewer.reset();overview(false);refresh();
+};
+$('deviation').onclick=()=>{
+  highlight=!highlight||active>=0||!generated||Number($('strength').value)!==100;
+  active=-1;generated=true;$('strength').value=100;viewer?.reset();refresh();
+};
+function renderReference(){
+  const profile=result.reference;
+  $('referenceId').textContent=result.direction+' 组 · '+sampling()+' · 100%';
+  $('referenceInfo').textContent='全心平均偏离 '+mm(profile.meanMM)+'。超过参考 P95 的顶点有 '+profile.above.toLocaleString('en-US')+' / 11,571 个。';
+  const maximum=profile.stats[0].meanMM||1;
+  $('rankingParts').replaceChildren(...profile.stats.slice(0,3).map(p=>{
+    const button=document.createElement('button');
+    button.innerHTML='<span>'+p.name+'</span><i style="width:'+100*p.meanMM/maximum+'%"></i><span>'+mm(p.meanMM)+'</span>';
+    button.onclick=()=>{
+      $('structure').value=p.code;active=-1;generated=true;highlight=true;$('strength').value=100;
+      overview(false);refresh();viewer.reset();document.querySelector('.stage').scrollIntoView({block:'nearest'});
+    };
+    return button;
+  }));
+}
+function rankImage(){
+  const sorted=choices.slice().sort((a,b)=>a.rmse-b.rmse),winner=sorted[0],next=sorted[1];
+  bestIndex=choices.indexOf(winner);
+  if(photoId!==identifier){
+    photoId=identifier;direction=bestIndex;highlight=true;showHeat=false;
+  }
+  const modes=['上下同向、左右同向','上下反向、左右同向','上下同向、左右反向','上下反向、左右反向'];
+  $('ranking').dataset.summary='本图优选 '+winner.direction+' 组 · '+modes[bestIndex];
+  $('rankingNote').textContent='零噪声几何误差 '+winner.rmse.toFixed(5)+'，次选 '+next.direction+' 组 '+next.rmse.toFixed(5)+'。只评估分区拟合，无法推断本人的心脏结构。';
+  $('best').disabled=$('viewFour').disabled=false;
+  for(const [i,card] of cards.entries()){
+    card.querySelector('em').textContent=i===bestIndex?'本图优选':'';
+    let score=card.querySelector('.fit');
+    if(!score){score=document.createElement('div');score.className='fit';card.append(score);}
+    score.textContent='误差 '+choices[i].rmse.toFixed(5);
+  }
+}
+
+const report=fetch('./assets/directions.json').then(r=>r.json());
+const cards=Array.from(document.querySelectorAll('#directions button'));
+const mm=v=>v.toFixed(2)+' mm';
+let galleryPoint=-1;
+function showGallery(){
+  galleryPoint=active;
+  comparison=viewer.compare(choices,showHeat,galleryPoint);
+  const {diffs,limit}=comparison;
+  $('seedTag').textContent='· '+sampling();
+  $('heatLegend').hidden=!showHeat&&active<0;
+  $('heatLegend').querySelector('span').textContent=mm(limit);
+  $('heatToggle').disabled=false;
+  $('heatToggle').textContent=active>=0?'退出选点对照':showHeat?'显示结构配色':'显示与 A 的差异';
+  pressed('heatToggle',showHeat||active>=0);
+  for(const [i,card] of cards.entries()){
+    card.disabled=false;
+    const peak=comparison.peaks[i];
+    card.querySelector('small').textContent=peak?peak.region+' · '+mm(peak.mm):i?'距 A 平均 '+mm(diffs[i-1].meanMM):'对照基准';
+  }
+  $('diffTable').replaceChildren(...diffs.map(d=>{
+    const item=document.createElement('div'),top=d.structures[0];
+    item.textContent=d.from+' / '+d.to+'　平均 '+mm(d.meanMM)+' · '+top.name+'最大 '+mm(top.meanMM);
+    return item;
+  }));
+}
+function showSelection(){
+  const id=choices[direction].direction;
+  for(const [i,card] of cards.entries())card.setAttribute('aria-pressed',String(i===direction));
+  const d=direction?comparison.diffs[direction-1]:comparison.diffs.slice(0,3).sort((a,b)=>b.meanMM-a.meanMM)[0];
+  const top=d.structures[0];
+  $('mapped').textContent='生成结果 '+id;
+  $('ranking').textContent=$('ranking').dataset.summary+(id!==choices[bestIndex].direction||seed?' ｜ 当前 '+id+' 组 · '+sampling():'');
+  if(active>=0){
+    const point=choices[direction].variants[active];
+    $('difference').textContent='点 '+(active+1)+' · 舌面 '+cellName(point.sourceCell)+' → '+id+' 组全心 '+cellName(point.targetCell)+'。四图按同一色标显示遮挡这个点后的位移，图下标出峰值所在结构和距离。';
+    return;
+  }
+  $('difference').textContent=(direction?id+' 与 A 相比':'与 A 相差最远的是 '+d.to)+'，全心顶点平均相距 '+mm(d.meanMM)+'，'+top.name+'的平均差异最大（'+mm(top.meanMM)+'）。';
+}
+cards.forEach((card,i)=>card.onclick=()=>{
+  direction=i;generated=true;cut=false;$('strength').value=100;
+  $('structure').value='all';viewer.reset();refresh();
+  if(!document.body.classList.contains('comparing'))document.querySelector('.stage').scrollIntoView({block:'nearest'});
+});
+$('heatToggle').onclick=()=>{
+  if(active>=0){active=-1;showHeat=false;viewer.reset();refresh();}
+  else{showHeat=!showHeat;showGallery();}
+};
+const cellName=id=>(Math.floor(id/6)+1)+'行'+(id%6+1)+'列';
 function switchKind(next){
   kind=next;active=-1;adding=false;cut=false;message('');
   if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
@@ -41,7 +139,9 @@ function select(index){
   if(!generated||!Number($('strength').value)){generated=true;$('strength').value=100;}
   if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
   refresh().then(()=>{if(active===index)viewer?.focus(index);});
-  if(innerWidth<=959)document.querySelector('.stage').scrollIntoView({block:'nearest'});
+  if(innerWidth<=959||document.body.classList.contains('comparing')){
+    document.querySelector(document.body.classList.contains('comparing')?'.comparePanel':'.stage').scrollIntoView({block:'nearest'});
+  }
 }
 function drawPairs(){
   $('sample').hidden=!!data||!viewer;
@@ -49,7 +149,7 @@ function drawPairs(){
   $('restore').hidden=!!data?.publicExample||!viewer;
   $('photoPins').hidden=!overlay;
   $('samplePins').replaceChildren();$('photoPins').replaceChildren();
-  $('origin').textContent=(data?.publicExample?'公开舌照':data?'照片':'示意图')+' · '+'采样 '+seed;
+  $('origin').textContent=(data?.publicExample?'公开舌照':data?'照片':'示意图')+' · '+sampling();
   $('remove').hidden=active<0||!(kind==='probe'||(kind==='marks'&&data));
   $('savePairs').disabled=!pairs.length;
   $('saveField').disabled=!viewer||!generated||active<0||!pairs[active]?.peakMM;
@@ -91,7 +191,7 @@ function drawPairs(){
       regional.append(row);
     }
   }
-  $('detail').textContent=!generated?'当前为人群均值，切换到生成结果查看响应。':a?.xyz?a.source+' '+a.id+' · 顶点 '+a.vertex+' · XYZ ('+a.xyz.map(v=>v.toFixed(1)).join(', ')+') mm':a?'所选区域变化太小，无法定位。':'选中编号查看响应热图和三维顶点';
+  $('detail').textContent=!generated?'当前为人群均值，切换到生成结果查看响应。':a?.xyz?a.source+' '+a.id+' · 舌面 '+cellName(a.sourceCell)+' → 全心 '+cellName(a.targetCell)+' · 顶点 '+a.vertex+' · XYZ ('+a.xyz.map(v=>v.toFixed(1)).join(', ')+') mm':a?'所选区域变化太小，无法定位。':'选中编号查看响应热图和三维顶点';
 }
 const initialHint=$('hint').textContent;
 const pressed=(id,val)=>$(id).setAttribute('aria-pressed',String(val));
@@ -117,12 +217,19 @@ async function refresh(){
       try{
         const output=await generate(field(),group,kind,seed,prior);
         if(id!==serial)return;
-        stamp=key;result=output;
+        stamp=key;choices=output;rankImage();showGallery();
       }catch(e){
         message('生成失败，请刷新后重试。',true);console.error(e);return;
       }
     }
-    pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active);
+    if(galleryPoint!==active)showGallery();
+    result=choices[direction];showSelection();
+    const showReference=highlight&&active<0&&generated&&Number($('strength').value)===100;
+    overview(document.body.classList.contains('comparing'));
+    pressed('deviation',showReference);
+    pressed('mapped',generated&&!showReference);
+    pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active,showReference);
+    renderReference();
     const radii=result.radii;
     $('comparison').textContent=radii?'原始响应 '+radii[0].toFixed(2)+' mm · 减半后 '+radii[1].toFixed(2)+' mm · 差值 '+(radii[0]-radii[1]).toFixed(2)+' mm，方向未预设。':'保持其他输入不变，比较齿痕响应减半前后的全心尺度。';
     $('download').disabled=false;
@@ -131,6 +238,7 @@ async function refresh(){
 }
 refresh();
 createViewer($('scene'),select).then(async v=>{
+  await report;
   viewer=v;
   await publicPhoto();
   if(!result)await refresh();
@@ -148,7 +256,7 @@ $('restore').onclick=publicPhoto;
 $('prior').onchange=()=>{generated=true;$('strength').value=100;refresh();};
 let lastStrength=100;
 $('ref').onclick=()=>{if(generated)lastStrength=$('strength').value;generated=false;$('strength').value=0;refresh();};
-$('mapped').onclick=()=>{if(!generated)$('strength').value=lastStrength;generated=true;refresh();};
+$('mapped').onclick=()=>{highlight=false;active=-1;if(!generated)$('strength').value=lastStrength;generated=true;refresh();};
 $('wire').onclick=()=>{wire=!wire;refresh();};
 $('cut').onclick=()=>{cut=!cut;refresh();};
 $('strength').oninput=refresh;
@@ -161,20 +269,23 @@ function download(text,name){
   link.download=name;
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
 }
-$('download').onclick=()=>download(viewer.obj(),generated?'Tongue2Heart-'+seed+'.obj':'WholeHeart-mean.obj');
+$('download').onclick=()=>download(viewer.obj(),generated?'Tongue2Heart-'+result.direction+'-'+seed+'.obj':'WholeHeart-mean.obj');
 $('savePairs').onclick=()=>download(JSON.stringify({
   note:'Synthetic whole-heart generation. XYZ and peakMM compare full generated samples at 100%, independent of the view. No measured defects. Zero-based vertex ID.',
   source:data?.publicExample?'public example':data?'tongue image':'demo',scallopFullAndHalfRmsMM:result.radii,
-  model:'OpenHeart-SSM, 32 components',seed,kind,viewBlend:Number($('strength').value)/100,
+  model:'OpenHeart-SSM, 24 cells x 32 components',seed,kind,direction:result.direction,
+  reference:result.reference,zeroNoiseChoice:choices[bestIndex].direction,
+  zeroNoiseRMSE:Object.fromEntries(choices.map(c=>[c.direction,c.rmse])),
+  differences:comparison.diffs,selectedPointPeaks:comparison.peaks,allWeights:Object.fromEntries(choices.map(c=>[c.direction,Array.from(c.weights)])),viewBlend:Number($('strength').value)/100,
   weights:Array.from(result.weights),features:data?.params||example,pairs
 },null,2),'Tongue2Heart-generation.json');
 $('saveField').onclick=()=>{
   const map=viewer.heatmap();if(!map)return;
-  download(JSON.stringify({seed,kind,point:pairs[active],unit:'mm',description:'Per-vertex change after feature ablation at full generation strength',
+  download(JSON.stringify({seed,kind,direction:result.direction,point:pairs[active],unit:'mm',description:'Per-vertex change after feature ablation at full generation strength',
     distance:Array.from(map,v=>Number(v.toFixed(5)))}),'Tongue2Heart-response.json');
 };
 $('flip').onclick=()=>{
-  seed++;active=-1;
+  seed=seed?seed+1:42;active=-1;
   generated=true;$('strength').value=100;viewer?.reset();refresh();
 };
 $('remove').onclick=()=>{
@@ -221,8 +332,9 @@ function message(s,err=false){
 }
 function clear(){
   revision++;data?.img.close();data=null;$('file').value='';
-  active=-1;seed=42;$('structure').value='all';identifier++;adding=false;overlay=true;viewer?.reset();cut=false;
+  active=-1;seed=0;$('structure').value='all';identifier++;adding=false;overlay=true;viewer?.reset();cut=false;
   kind='marks';probe=[];cracks=fissureSamples(null);
+  generated=true;$('strength').value=100;
   $('photo').width=0;message('');refresh();
 }
 $('clear').onclick=clear;
@@ -247,14 +359,13 @@ for(const type of ['dragover','dragleave','drop'])area.addEventListener(type,e=>
   e.preventDefault();$('pick').classList.toggle('over',type==='dragover');
   if(type==='drop')upload(e.dataTransfer.files[0]);
 });
-Promise.all(['evaluation','inverse','outline','whole-heart'].map(name=>fetch('./assets/'+name+'.json').then(r=>r.json())))
+Promise.all(['evaluation','directions','outline','whole-heart'].map(name=>name==='directions'?report:fetch('./assets/'+name+'.json').then(r=>r.json())))
   .then(([{metrics:m,counts:c},training,outline,heart])=>{
     $('heartMetrics').textContent='训练 '+heart.train+' 例 · 外部测试 '+heart.external+' 例 · '+heart.modes+' 个联合主成分\n均值模型 '+heart.overall.mean_only_mm.toFixed(2)+' mm · 压缩还原 '+heart.overall.projection_mm.toFixed(2)+' mm';
-    const g=training.test,r=outline.refined.overall;
-    const count=split=>Object.values(training.counts[split]).reduce((a,b)=>a+b,0);
-    $('generationMetrics').textContent='训练 '+count('train')+' · 验证 '+count('val')+' · 测试 '+g.n+' 张'
-      +'\n同一采样下换图，顶点平均移动 '+g.image_change_mm.toFixed(2)+' mm'
-      +'\n同一照片换采样，顶点平均移动 '+g.noise_change_mm.toFixed(2)+' mm'
-      +'\n形状系数反推特征的平均绝对误差 '+g.latent_cycle_mae.toExponential(2);
+    const r=outline.refined.overall;
+    const [train,val,test]=training.tongue_counts;
+    const lines=training.models.map(m=>m.id+'   '+m.val.toFixed(6)+'   '+m.test.toFixed(6)+'   '+m.epoch);
+    $('scores').textContent='组   验证 RMSE  测试 RMSE  轮次\n'+lines.join('\n');
+    $('generationMetrics').textContent='训练 '+train+' · 验证 '+val+' · 测试 '+test+' 张\n'+$('scores').textContent;
     $('metrics').textContent='TMC-Tongue '+c.tmc+' 张\n裂纹 AUROC '+m.auc[0].toFixed(3)+'  ·  AP '+m.ap[0].toFixed(3)+'\n齿痕 AUROC '+m.auc[1].toFixed(3)+'  ·  AP '+m.ap[1].toFixed(3)+'\n五套掩膜测试集 '+r.n+' 张 · 分割 Dice '+r.dice.toFixed(3);
   }).catch(()=>{$('generationMetrics').textContent=$('metrics').textContent='无法读取测试报告，请查阅 GitHub。';});

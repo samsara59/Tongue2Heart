@@ -5,7 +5,7 @@ const SCALE=1/92;
 const codes=['LV','MYO','RV','LA','RA','AO','PA','LAA','PV','SVC','IVC'];
 const names=['左心室','心肌','右心室','左心房','右心房','主动脉','肺动脉','左心耳','肺静脉','上腔静脉','下腔静脉'];
 const palette=[0xb9413b,0xda5c4d,0x4a75a5,0xf1937c,0x86a8ca,0xca453a,0x538fa3,0xe98160,0xed8869,0x5288ae,0x5288ae];
-function wholeHeart(buffer){
+function wholeHeart(buffer,chart){
   let offset=0;
   function read(type,n){
     const a=new type(buffer,offset,n);
@@ -33,12 +33,22 @@ function wholeHeart(buffer){
   g.setIndex(new T.BufferAttribute(faces,1));
   const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.46}));
   mesh.scale.setScalar(SCALE);
+  if(chart.byteLength!==n*20)throw Error('分区模型不完整。');
+  const idx=new Uint8Array(chart,0,n*4),gates=new Float32Array(chart,n*4,4*n);
   function displacement(weights){
-    const a=scale.map((v,i)=>v*weights[i]),out=new Float32Array(3*n);
-    for(let i=0,j=0;i<out.length;i++){
-      let sum=0;
-      for(let k=0;k<d;k++)sum+=a[k]*basis[j++];
-      out[i]=sum;
+    const a=weights.map((v,i)=>v*scale[i%d]),out=new Float32Array(3*n),tmp=new Float64Array(d);
+    let j=0;
+    for(let v=0;v<n;v++){
+      tmp.fill(0);
+      for(let l=4*v;l<4*v+4;l++)if(gates[l]){
+        const base=idx[l]*d;
+        for(let k=0;k<d;k++)tmp[k]+=gates[l]*a[base+k];
+      }
+      for(let c=0;c<3;c++){
+        let sum=0;
+        for(let k=0;k<d;k++)sum+=tmp[k]*basis[j++];
+        out[3*v+c]=sum;
+      }
     }
     return out;
   }
@@ -51,7 +61,7 @@ function wholeHeart(buffer){
     return Math.sqrt(sq/n);
   }
   function explain(result){
-    const full=displacement(result.weights);
+    const full=result.field??displacement(result.weights);
     result.radii=result.half?[radius(full),radius(displacement(result.half))]:null;
     const probes=result.variants.map(({altered,...m},k)=>{
       const delta=displacement(result.weights.map((x,i)=>x-altered[i]));
@@ -77,7 +87,7 @@ function wholeHeart(buffer){
     });
     return {probes,full};
   }
-  return {n,mean,colors,mesh,explain,ranges,labels};
+  return {n,mean,colors,mesh,explain,ranges,labels,displacement};
 }
 
 export async function createViewer(canvas,select){
@@ -91,10 +101,91 @@ export async function createViewer(canvas,select){
     const light=new T.DirectionalLight(col,intensity);
     light.position.set(x,y,z);scene.add(light);
   }
-  const response=await fetch('./assets/whole-heart.bin');
-  if(!response.ok)throw Error('无法加载全心模型。');
-  const {mesh,mean,colors,explain,n,ranges,labels}=wholeHeart(await response.arrayBuffer());
+  const buffers=await Promise.all(['whole-heart','spatial','reference-p95'].map(async name=>{
+    const response=await fetch('./assets/'+name+'.bin');
+    if(!response.ok)throw Error('无法加载全心模型。');
+    return response.arrayBuffer();
+  }));
+  const {mesh,mean,colors,explain,n,ranges,labels,displacement}=wholeHeart(...buffers);
+  const p95=new Float32Array(buffers[2]);
+  if(p95.length!==n||!p95.every(v=>v>0))throw Error('参考分布不完整。');
+  function deviation(field){
+    const values=new Float32Array(n);
+    const stats=names.map((name,i)=>({name,code:codes[i],meanMM:0,vertices:0,above:0,peakRatio:0,vertex:null}));
+    let above=0,total=0;
+    for(let i=0;i<n;i++){
+      const p=3*i,mm=Math.hypot(field[p],field[p+1],field[p+2]),part=stats[labels[i]];
+      total+=mm;part.meanMM+=mm;part.vertices++;
+      values[i]=mm/p95[i];
+      if(values[i]>1){part.above++;above++;}
+      if(values[i]>part.peakRatio){
+        part.peakRatio=values[i];part.vertex=i;part.peakMM=mm;part.p95MM=p95[i];
+      }
+    }
+    for(const p of stats)p.meanMM/=p.vertices;
+    stats.sort((a,b)=>b.meanMM-a.meanMM);
+    return {values,summary:{meanMM:total/n,above,vertices:n,stats}};
+  }
   scene.add(mesh);
+  // One fixed camera for all four full meshes, independent of the detail view.
+  const preview=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+  preview.setSize(432,376,false);
+  const still=new T.PerspectiveCamera(31,432/376,.1,50),target=new T.Vector3(0,.1,0);
+  still.position.set(.42,.34,1).normalize().multiplyScalar(4.35).add(target);
+  still.lookAt(target);
+  const gallery=scene.clone(),model=gallery.children.find(o=>o.isMesh);
+  model.geometry=mesh.geometry.clone();model.material=mesh.material.clone();
+  function compare(results,showHeat,point){
+    const diffs=[],distances=[],g=model.geometry,attr=g.attributes;
+    let limit=0;
+    for(const r of results)r.field??=displacement(r.weights);
+    for(const [i,a] of results.entries())for(const [j,b] of results.entries())if(j>i){
+      const lengths=new Float32Array(n),sums=new Float64Array(codes.length),counts=new Uint32Array(codes.length);
+      let total=0,peak=0;
+      for(let v=0;v<n;v++){
+        const p=v*3,x=a.field,y=b.field;
+        const mm=Math.hypot(x[p]-y[p],x[p+1]-y[p+1],x[p+2]-y[p+2]);
+        total+=mm;sums[labels[v]]+=mm;counts[labels[v]]++;lengths[v]=mm;peak=Math.max(mm,peak);
+      }
+      if(i===0){distances[j]=lengths;limit=Math.max(peak,limit);}
+      diffs.push({from:a.direction,to:b.direction,meanMM:total/n,peakMM:peak,
+        structures:codes.map((code,i)=>({code,name:names[i],meanMM:sums[i]/counts[i]})).sort((a,b)=>b.meanMM-a.meanMM)});
+    }
+    const peaks=[];
+    if(point>=0){
+      limit=0;
+      for(const [i,r] of results.entries()){
+        const mark=r.variants[point],delta=displacement(r.weights.map((w,k)=>w-mark.altered[k]));
+        let peak=0,vertex=0;
+        const distancesAtPoint=new Float32Array(n);
+        for(let v=0;v<n;v++){
+          const p=3*v,mm=Math.hypot(delta[p],delta[p+1],delta[p+2]);
+          if(mm>peak){peak=mm;vertex=v;}
+          distancesAtPoint[v]=mm;
+        }
+        distances[i]=distancesAtPoint;
+        peaks.push({cell:mark.targetCell,mm:peak,region:peak<1e-5?'无可测变化':names[labels[vertex]]});
+        limit=Math.max(peak,limit);
+      }
+    }
+    const cool=new T.Color(0x36648c),warm=new T.Color(0xffd354),hot=new T.Color(0xd53e27),tmp=new T.Color();
+    for(const [i,r] of results.entries()){
+      for(let k=0;k<mean.length;k++)attr.position.array[k]=mean[k]+r.field[k];
+      attr.color.array.set(colors);
+      if(showHeat||point>=0)for(let v=0;v<n;v++){
+        const t=(distances[i]?.[v]||0)/(limit||1);
+        if(t<.5)tmp.copy(cool).lerp(warm,2*t);else tmp.copy(warm).lerp(hot,2*t-1);
+        tmp.toArray(attr.color.array,v*3);
+      }
+      attr.position.needsUpdate=attr.color.needsUpdate=true;
+      g.computeVertexNormals();g.computeBoundingSphere();
+      preview.render(gallery,still);
+      const canvas=document.querySelector('#dir'+r.direction+' canvas'),ctx=canvas.getContext('2d');
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(preview.domElement,0,0);
+    }
+    return {diffs,limit,peaks};
+  }
   const isolate=document.getElementById('structure');
   names.forEach((name,i)=>isolate.add(new Option(name,codes[i])));
   let group=-1;
@@ -157,11 +248,13 @@ export async function createViewer(canvas,select){
     renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();render();
   };
   new ResizeObserver(resize).observe(canvas);resize();reset();
-  function update(result,strength,wire,cut,index){
+  function update(result,strength,wire,cut,index,highlight){
     active=index;amount=strength;
     if(previous!==result){
       previous=result;
       state=explain(result);
+      state.deviation=deviation(state.full);
+      result.reference=state.deviation.summary;
       layer.replaceChildren(...state.probes.map((a,i)=>{
         const b=document.createElement('button');
         b.className='pin';b.textContent=a.id;b.title=a.zone+' · '+a.region;
@@ -181,7 +274,21 @@ export async function createViewer(canvas,select){
         tmp.toArray(attr.array,i*3);
       }
     }
-    document.querySelector('.legend').hidden=heat;
+    const reference=highlight&&!heat&&amount===1;
+    if(reference){
+      const low=new T.Color(0x31557c),middle=new T.Color(0x4cbaa9),high=new T.Color(0xffce64);
+      const above=new T.Color(0xd65833),tmp=new T.Color();
+      for(let i=0;i<n;i++){
+        const value=state.deviation.values[i];
+        if(value<=.5)tmp.copy(low).lerp(middle,2*value);
+        else if(value<=1)tmp.copy(middle).lerp(high,2*value-1);
+        else tmp.copy(above);
+        tmp.toArray(attr.array,3*i);
+      }
+    }
+    layer.hidden=reference;
+    document.getElementById('refScale').hidden=!reference;
+    document.querySelector('.legend').hidden=heat||reference;
     document.getElementById('scale').hidden=!heat;
     attr.needsUpdate=true;
     for(let i=0;i<mean.length;i++)pos.array[i]=mean[i]+amount*state.full[i];
@@ -213,7 +320,7 @@ export async function createViewer(canvas,select){
     }
     return lines.join('\n');
   }
-  return {reset,update,obj,focus,
+  return {reset,update,obj,focus,compare,
     heatmap:()=>state.probes[active]?.map?.map(Math.sqrt),
     zoom(factor){
       const d=camera.position.sub(controls.target);
