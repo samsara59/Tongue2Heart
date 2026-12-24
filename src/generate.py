@@ -1,6 +1,8 @@
 """Sample a synthetic whole-heart OBJ locally using the published ONNX files."""
 from pathlib import Path
 import argparse
+import json
+from itertools import combinations
 
 import numpy as np
 import onnxruntime as ort
@@ -9,6 +11,7 @@ import torch
 
 from observations import channels, crop_maps
 from wholeheart import ASSETS, decoder, NAMES
+from spatial import ORIENTATIONS, features, decode_fields
 
 
 def infer(name, **inputs):
@@ -29,6 +32,9 @@ def condition(path):
 
 
 def sample(seed):
+    # Seed zero is reserved for the deterministic conditional estimate.
+    if seed==0:
+        return np.zeros((1,4),np.float32)
     # Same deterministic draws as the viewer.
     def uniform():
         nonlocal seed
@@ -38,16 +44,41 @@ def sample(seed):
                       for _ in range(4)]],dtype=np.float32)
 
 
-def generate(image,seed,out):
+def generate(image,seed,out,direction='auto'):
     maps = condition(image)
-    coefficients = infer('whole-flow',maps=maps,noise=sample(seed))['weights'][0]
+    local = features(maps)
+    reference = infer('directions',local=local,noise=sample(0))
+    scores = reference['rmse'][0]
+    best = ORIENTATIONS[int(scores.argmin())]
+    print('Zero-noise geometric RMSE',dict(zip(ORIENTATIONS,scores.tolist())),'choice',best)
+    weights = (infer('directions',local=local,noise=sample(seed)) if seed else reference)['weights'][0]
     xyz,faces,modes,labels = decoder()
-    vertices = xyz+modes@coefficients
+    meshes = xyz+decode_fields(weights)
+    if direction=='auto':
+        direction = best
+    for label,vertices in zip(ORIENTATIONS,meshes):
+        if direction in ('all',label):
+            path = out.with_name(out.stem+'-'+label+'.obj') if direction=='all' else out
+            write_obj(path,seed,label,vertices,faces,labels)
+    if direction=='all':
+        differences = []
+        for a,b in combinations(range(4),2):
+            d = np.linalg.norm(meshes[a]-meshes[b],axis=1)
+            parts = {name:float(d[labels==i].mean()) for i,name in enumerate(NAMES)}
+            differences.append(dict(pair=ORIENTATIONS[a]+ORIENTATIONS[b],meanMM=float(d.mean()),
+                                    peakMM=float(d.max()),structuresMM=parts))
+            print(differences[-1]['pair'],round(float(d.mean()),3),'mm',max(parts,key=parts.get))
+        out.with_name(out.stem+'-comparison.json').write_text(json.dumps(
+            dict(seed=seed,differences=differences,zero_noise_choice=best,
+                 zero_noise_rmse=dict(zip(ORIENTATIONS,scores.tolist()))),indent=2),encoding='utf-8')
+
+
+def write_obj(out,seed,label,vertices,faces,labels):
     if not np.isfinite(vertices).all():
         raise ValueError('Invalid mesh')
     out.parent.mkdir(exist_ok=True,parents=True)
     with out.open('w',encoding='ascii') as f:
-        f.write('# Synthetic whole heart in centered mm, seed %s\n'%seed)
+        f.write('# Synthetic whole heart in centered mm, seed %s, direction %s\n'%(seed,label))
         f.write('# OpenHeart-SSM | https://github.com/BraveDistribution/openheart-ssm | MIT\n')
         f.write('# Copyright (c) 2026 Matej Gazda, Technical University of Kosice\n')
         np.savetxt(f,vertices,fmt='v %.6f %.6f %.6f')
@@ -60,7 +91,8 @@ def generate(image,seed,out):
 if __name__=='__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('image',type=Path)
-    parser.add_argument('--seed',type=int,default=42)
+    parser.add_argument('--seed',type=int,default=0)
     parser.add_argument('--out',type=Path)
+    parser.add_argument('--direction',choices=('auto','all',*ORIENTATIONS),default='auto')
     opts = parser.parse_args()
-    generate(opts.image,opts.seed,opts.out or Path('models/generated')/('sample-%s.obj'%opts.seed))
+    generate(opts.image,opts.seed,opts.out or Path('models/generated')/('sample-%s.obj'%opts.seed),opts.direction)

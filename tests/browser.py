@@ -31,6 +31,29 @@ with sync_playwright() as pw:
     page.goto(url,wait_until='networkidle',timeout=90000)
     page.locator('#loading[hidden]').wait_for(state='attached',timeout=60000)
     page.screenshot(path=work/'desktop.png',full_page=True)
+    def overview(name):
+        bounds=page.locator('.comparePanel').bounding_box()
+        page.screenshot(path=work/name,clip=dict(x=70,y=80,width=1300,height=bounds['y']+bounds['height']-56))
+    assert page.is_visible('#refScale')
+    assert page.locator('#rankingParts button').count()==3
+    page.screenshot(path=work/'best.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=865))
+    page.click('#mapped')
+    assert not page.is_visible('#refScale')
+    page.click('#deviation')
+    assert page.is_visible('#refScale')
+    page.locator('#rankingParts button').first.click()
+    assert page.input_value('#structure')!='all'
+    page.click('#best')
+    assert page.input_value('#structure')=='all'
+    page.click('#viewFour')
+    page.evaluate('window.scrollTo(0,0)')
+    overview('overview.png')
+    assert page.locator('#directions canvas').count()==4
+    assert len(set(page.locator('#directions canvas').evaluate_all('xs=>xs.map(c=>c.toDataURL())')))==4
+    page.click('#heatToggle')
+    assert page.is_visible('#heatLegend')
+    overview('comparison.png')
+    page.click('#heatToggle')
     print('Viewer',page.locator('#loading').is_visible(),bad)
     assert not page.locator('#loading').is_visible()
     assert page.is_visible('#credit')
@@ -42,14 +65,37 @@ with sync_playwright() as pw:
             page.click('#savePairs')
         return json.loads(export.value.path().read_text(encoding='utf-8'))
     first=payload()
-    assert len(first['weights'])==32 and first['seed']==42
+    assert len(first['weights'])==24*32 and first['seed']==0
     assert all(p['peakMM']>0 and p['ref']!=p['xyz'] for p in first['pairs'])
     print('First',first['weights'][:5],[(p['region'],p['vertex'],p['peakMM']) for p in first['pairs']])
     assert first['source']=='public example'
+    assert first['direction']==first['zeroNoiseChoice']==min(first['zeroNoiseRMSE'],key=first['zeroNoiseRMSE'].get)
+    assert len(first['reference']['stats'])==11
+    assert first['reference']['above']==sum(p['above'] for p in first['reference']['stats'])
+    assert first['reference']['vertices']==11571
     assert page.is_visible('#scale')
     assert all(len(p['structures'])==11 for p in first['pairs'])
     assert page.locator('#structure option').count()==12
     assert not page.is_checked('#prior') and first['scallopFullAndHalfRmsMM'] is None
+    assert len(first['selectedPointPeaks'])==4
+    assert page.is_visible('#heatLegend')
+    assert len(first['differences'])==6 and all(d['meanMM']>0 for d in first['differences'])
+    assert all(len(d['structures'])==11 for d in first['differences'])
+    for direction in 'ABCD':
+        page.click('#dir'+direction)
+        changed=payload()
+        assert changed['seed']==0 and changed['direction']==direction
+        assert changed['weights']==first['allWeights'][direction]
+        assert changed['differences']==first['differences']
+        assert changed['selectedPointPeaks']==first['selectedPointPeaks']
+        assert changed['pairs'][0]['targetCell']==first['selectedPointPeaks']['ABCD'.index(direction)]['cell']
+    page.click('#dir'+first['direction'])
+    page.locator('#pairList button').nth(2).click()
+    page.evaluate('window.scrollTo(0,0)')
+    overview('center.png')
+    page.click('#heatToggle')
+    assert not page.is_visible('#heatLegend')
+    page.locator('#pairList button').first.click()
     page.select_option('#structure','LA')
     page.select_option('#structure','RA')
     page.select_option('#structure','all')
@@ -63,7 +109,8 @@ with sync_playwright() as pw:
     page.screenshot(path=work/'heat.png',full_page=True)
     page.click('#flip')
     second=payload()
-    assert first['weights']!=second['weights'] and second['seed']==43
+    assert first['weights']!=second['weights'] and second['seed']==42
+    assert second['zeroNoiseChoice']==first['zeroNoiseChoice']
     page.click('[data-kind="regions"]')
     assert page.locator('#photoPins button').count()==5
     page.click('[data-kind="cracks"]')
@@ -77,6 +124,10 @@ with sync_playwright() as pw:
     assert len(out['distance'])==11571
     assert abs(max(out['distance'])-out['point']['peakMM'])<.0001
     assert payload()['weights']==second['weights']
+    page.click('#best')
+    assert payload()['weights']==first['weights']
+    assert page.is_visible('#refScale')
+    page.click('#viewFour')
     page.click('[data-kind="regions"]')
     page.click('#ref')
     assert page.locator('#strength').is_disabled()
@@ -109,6 +160,8 @@ with sync_playwright() as pw:
             page.click('#reset')
             page.wait_for_timeout(300)
             actual=payload()
+            page.evaluate('window.scrollTo(0,0)')
+            overview('local-comparison.png')
             print('LOCAL',[(p['zone'],p['region'],p['vertex'],round(p['peakMM'],3)) for p in actual['pairs']])
             (work/'tooth.json').write_text(json.dumps(actual,indent=2))
             page.screenshot(path=work/'tooth.png',full_page=True)

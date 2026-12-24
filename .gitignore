@@ -19,6 +19,8 @@
 !docs/
 !docs/*.md
 !docs/preview.png
+!docs/directions.png
+!docs/center.png
 web/private*
 **/__pycache__/
 **/*.map

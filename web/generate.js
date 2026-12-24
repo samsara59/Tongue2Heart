@@ -84,46 +84,96 @@ function condition(f){
   }
   const regions=[['舌根侧',.5,.13],['图左缘',.1,.5],['舌中央',.5,.5],['图右缘',.9,.5],['舌尖侧',.5,.87]]
     .map(([zone,x,y])=>({...nearest((x0+w*x)/N,(y0+h*y)/N),zone,source:'五区取样'}));
+  const cells=layout(maps);
   function ablate(m,kind){
     const patch=maps.slice(),x=(N*m.u-left)*W/s,y=(N*m.v-top)*W/s;
     const channels=kind==='marks'?[3]:kind==='cracks'?[2]:[0,1,2,3];
-    for(let j=0;j<A;j++){
+    let best=Infinity,center=-1;
+    for(let j=0;j<A;j++)if(cells[j]>=0){
       const d=(j%W+.5-x)**2+(Math.floor(j/W)+.5-y)**2;
+      if(d<best){best=d;center=j;}
+    }
+    const cell=cells[center];
+    for(let j=0;j<A;j++)if(cells[j]===cell){
+      const d=(j%W-center%W)**2+(Math.floor(j/W)-Math.floor(center/W))**2;
       if(d<=9)for(const k of channels)patch[k*A+j]=0;
     }
-    return patch;
+    return {cell,patch};
   }
-  return {nearest,regions,maps,ablate};
+  return {nearest,regions,maps,cells,ablate};
 }
 
 // The same four Gaussian draws are used for the full input and every ablation.
 function sample(seed){
+  if(!seed)return new Float32Array(4);
   let s=seed>>>0;
   const uniform=()=>((s=(Math.imul(1664525,s)+1013904223)>>>0)+.5)/4294967296;
   return Float32Array.from({length:4},()=>Math.sqrt(-2*Math.log(uniform()))*Math.cos(2*Math.PI*uniform()));
 }
 
+// Keep the chart fixed for every ablation, including silhouette probes.
+function layout(maps){
+  const cells=new Int16Array(A).fill(-1);
+  let top=W,bottom=0;
+  for(let j=0;j<A;j++)if(maps[j]>.5){
+    top=Math.min(top,Math.floor(j/W));bottom=Math.max(bottom,Math.floor(j/W));
+  }
+  for(let y=top;y<=bottom;y++){
+    let l=W,r=0;
+    for(let x=0;x<W;x++)if(maps[y*W+x]>.5){l=Math.min(l,x);r=Math.max(r,x);}
+    for(let x=l;x<=r;x++)if(maps[y*W+x]>.5){
+      cells[y*W+x]=6*Math.floor(4*(y+.5-top)/(bottom-top+1))+Math.floor(6*(x+.5-l)/(r-l+1));
+    }
+  }
+  return cells;
+}
+
+export function localFeatures(maps,cells=layout(maps)){
+  const out=new Float64Array(24*12),count=new Uint16Array(24);
+  for(let j=0;j<A;j++)if(cells[j]>=0){
+    const x=(j%W+.5)/W-.5,y=(Math.floor(j/W)+.5)/W-.5;
+    const fg=maps[j],t=maps[A+j],c=maps[2*A+j],b=maps[3*A+j],id=cells[j];
+    const vals=[x*fg,y*fg,fg,t,c,b,Math.fround(t*t),Math.fround(c*c),Math.fround(b*b),y*c,x*b,Math.abs(x)*fg];
+    for(let k=0;k<12;k++)out[12*id+k]+=vals[k];
+    count[id]++;
+  }
+  return Float32Array.from(out,(v,j)=>v/(j%12===2?32:count[Math.floor(j/12)]||1));
+}
+
 export async function generate(input,marks,kind,seed,compare){
-  model ||= createSession('whole-flow');
+  model ||= createSession('directions');
   const {ort,session}=await model;
-  const n=marks.length+1+Number(compare),maps=new Float32Array(n*4*A),noise=new Float32Array(n*4);
-  maps.set(input.maps);
-  const draw=sample(seed);
-  for(let i=0;i<n;i++){
-    noise.set(draw,4*i);
-    if(i>0&&i<=marks.length)maps.set(input.ablate(marks[i-1],kind),i*4*A);
+  const n=marks.length+1+Number(compare)+Number(!!seed),local=new Float32Array(n*288),noise=new Float32Array(n*4);
+  const draw=sample(seed),cells=[];
+  local.set(localFeatures(input.maps,input.cells));
+  for(let i=0;i<n;i++)noise.set(draw,4*i);
+  for(const [i,m] of marks.entries()){
+    const {cell,patch}=input.ablate(m,kind);
+    cells.push(cell);local.set(localFeatures(patch,input.cells),(i+1)*288);
   }
   if(compare){
     const m=input.maps.slice();
     for(let i=3*A;i<4*A;i++)m[i]*=.5;
-    maps.set(m,(n-1)*4*A);
+    local.set(localFeatures(m,input.cells),(marks.length+1)*288);
   }
-  const result=await session.run({maps:new ort.Tensor('float32',maps,[n,4,W,W]),
+  // Choose the direction once on the zero-noise input, also when resampling.
+  if(seed){
+    local.copyWithin((n-1)*288,0,288);noise.fill(0,(n-1)*4);
+  }
+  const result=await session.run({local:new ort.Tensor('float32',local,[n,24,12]),
     noise:new ort.Tensor('float32',noise,[n,4])});
-  const w=result.weights.data,d=32;
-  if(w.length!==d*n||!w.every(Number.isFinite))throw Error('全心生成参数异常。');
-  return {seed,weights:w.slice(0,d),half:compare?w.slice(-d):null,
-    variants:marks.map((m,i)=>({...m,altered:w.slice(d*(i+1),d*(i+2))}))};
+  const w=result.weights.data,size=24*32;
+  if(w.length!==size*4*n||!w.every(Number.isFinite))throw Error('全心生成参数异常。');
+  return Array.from('ABCD',(direction,d)=>{
+    const get=i=>w.slice((i*4+d)*size,(i*4+d+1)*size);
+    const rmse=result.rmse.data[(seed?n-1:0)*4+d];
+    if(!Number.isFinite(rmse))throw Error('方向评分异常。');
+    return {direction,seed,rmse,weights:get(0),half:compare?get(marks.length+1):null,
+      variants:marks.map((m,i)=>{
+        const source=cells[i],y=Math.floor(source/6),x=source%6;
+        return {...m,sourceCell:source,targetCell:(d%2?3-y:y)*6+(d>=2?5-x:x),altered:get(i+1)};
+      })};
+  });
 }
 
 // Pick dispersed samples on the candidate skeleton, without inventing missing branches.

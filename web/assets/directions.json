@@ -1,0 +1,87 @@
+{
+  "task": "Unpaired geometric hypotheses. Scores are proxy errors, not cardiac accuracy.",
+  "metric": "RMSE of standardized horizontal cell-centroid offsets at zero noise",
+  "selected": "C",
+  "test_photo_choices": [
+    270,
+    346,
+    417,
+    472
+  ],
+  "models": [
+    {
+      "id": "A",
+      "vertical": "same",
+      "horizontal": "same",
+      "epoch": 33,
+      "transport_cost": 0.789455,
+      "marginal_l1": 1.2e-07,
+      "val": 0.212257,
+      "test": 0.201815,
+      "test_minus_selected_ci95": [
+        0.002828,
+        0.006795
+      ]
+    },
+    {
+      "id": "B",
+      "vertical": "reverse",
+      "horizontal": "same",
+      "epoch": 32,
+      "transport_cost": 0.765057,
+      "marginal_l1": 1.1e-07,
+      "val": 0.211368,
+      "test": 0.198749,
+      "test_minus_selected_ci95": [
+        -0.001576,
+        0.005013
+      ]
+    },
+    {
+      "id": "C",
+      "vertical": "same",
+      "horizontal": "reverse",
+      "epoch": 32,
+      "transport_cost": 0.773698,
+      "marginal_l1": 1.1e-07,
+      "val": 0.20864,
+      "test": 0.196923,
+      "test_minus_selected_ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "D",
+      "vertical": "reverse",
+      "horizontal": "reverse",
+      "epoch": 32,
+      "transport_cost": 0.757425,
+      "marginal_l1": 1.1e-07,
+      "val": 0.209099,
+      "test": 0.195261,
+      "test_minus_selected_ci95": [
+        -0.005283,
+        0.001772
+      ]
+    }
+  ],
+  "seed": 42,
+  "epochs": 40,
+  "entropy": 0.14,
+  "tongue_counts": [
+    12948,
+    1176,
+    1505
+  ],
+  "ct_train": 383,
+  "grid": [
+    4,
+    6
+  ],
+  "seconds": 22.19,
+  "max_onnx_error": 5.960464477539062e-07,
+  "sha256": "9a54b5946fc3d0b1526c90ee0af89c151e919c8b29e652b9903f8cc653c34ee5",
+  "reference_sha256": "e35572a8c3d43bebc2bc5f5fb744b3e7942ed81b913158a910fc277959290dc6",
+  "spatial_sha256": "3a6b36de149c2f1fbc32516673e0c0e72c28c95fdc7b464c0659fb320ec327d9"
+}

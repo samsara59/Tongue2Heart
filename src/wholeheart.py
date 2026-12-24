@@ -64,6 +64,12 @@ def build():
     train,external,faces,labels = read()
     n,v,_ = train.shape
     mean = train.mean(0)
+    # Pointwise population reference, not a clinical threshold. No individual
+    # scan or shape coefficient is published.
+    distance = np.linalg.norm(train-mean,axis=2)
+    p95 = np.quantile(distance,.95,axis=0).astype('<f4')
+    assert (p95>0).all()
+    (ASSETS/'reference-p95.bin').write_bytes(p95.tobytes())
     x = (train-mean).reshape(n,-1)
     eigen,u = np.linalg.eigh((x@x.T)/(n-1))
     basis = (x.T@u[:,::-1][:,:MODES])/np.sqrt(n-1)
