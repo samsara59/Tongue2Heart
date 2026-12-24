@@ -43,12 +43,13 @@ const overview=enabled=>{
   pressed('viewFour',enabled);
   pressed('best',!enabled&&!closeUp()&&bestIndex===direction&&!seed&&generated&&Number($('strength').value)===100);
 };
-$('viewFour').onclick=()=>overview(true);
+$('viewFour').onclick=()=>{overview(true);refresh();};
 $('surfaceTab').onclick=()=>{
   document.body.classList.add('closeUp');
+  stacked=generated=true;wire=cut=amplify=highlight=false;measure='local';$('strength').value=100;$('structure').value='all';
   overview(false);switchKind('joint');
 };
-$('surfaceDemo').onclick=()=>$('jointDemo').click();
+$('fullLabels').onclick=()=>$('allPoints').click();
 $('best').onclick=()=>{
   document.body.classList.remove('closeUp');
   kind='joint';seed=0;highlight=false;stacked=true;amplify=false;direction=bestIndex;cut=false;active=-1;generated=true;showHeat=false;
@@ -60,6 +61,7 @@ $('stack').onclick=()=>{
 };
 for(const button of document.querySelectorAll('[data-measure]'))button.onclick=()=>{
   measure=button.dataset.measure;
+  if(measure!=='local')document.body.classList.remove('closeUp');
   stacked=true;generated=true;highlight=false;$('strength').value=100;
   refresh();
 };
@@ -83,6 +85,7 @@ function renderReference(){
     const button=document.createElement('button');
     button.innerHTML='<span>'+p.name+'</span><i style="width:'+100*p.meanMM/maximum+'%"></i><span>'+mm(p.meanMM)+'</span>';
     button.onclick=()=>{
+      document.body.classList.remove('closeUp');
       $('structure').value=p.code;active=-1;generated=true;highlight=true;stacked=false;$('strength').value=100;
       overview(false);refresh();viewer.reset();document.querySelector('.stage').scrollIntoView({block:'nearest'});
     };
@@ -167,7 +170,7 @@ function select(index){
   active=index;cut=false;adding=false;message('');
   generated=true;$('strength').value=100;
   if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
-  refresh().then(()=>{if(active===index)viewer?.focus(index);});
+  refresh().then(()=>{if(!closeUp()&&active===index)viewer?.focus(index);});
   if(!closeUp()&&(innerWidth<=959||document.body.classList.contains('comparing'))){
     document.querySelector(document.body.classList.contains('comparing')?'.comparePanel':'.stage').scrollIntoView({block:'nearest'});
   }
@@ -240,7 +243,8 @@ function drawPairs(){
     const show=document.createElement('button');
     show.id='seePart';show.textContent='单独查看'+a.region+' ↗';
     show.onclick=()=>{
-      $('structure').value=a.code;viewer.reset();
+      document.body.classList.remove('closeUp');
+      $('structure').value=a.code;refresh();viewer.reset();
       document.querySelector('.stage').scrollIntoView({block:'nearest'});
     };
     $('detail').append(show);
@@ -287,8 +291,8 @@ async function refresh(){
     pressed('amplify',superpose&&amplify);
     $('amplify').hidden=!superpose;
     $('amplify').textContent=amplify?'恢复实际比例':'放大位移 ×5';
-    pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active,showReference,superpose,amplify,measure);
-    $('surfOrigin').textContent=(data?.publicExample?'公开舌照':data?'本地舌照':'手绘示意')+' · '+result.direction+' 组 · '+sampling();
+    const source=(data?.publicExample?'公开舌照':data?'本地舌照':'手绘示意')+' · '+result.direction+' 组 · '+sampling();
+    pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active,showReference,superpose,amplify,measure,source);
     renderReference();
     const radii=result.radii;
     $('comparison').textContent=radii?'原始响应 '+radii[0].toFixed(2)+' mm · 减半后 '+radii[1].toFixed(2)+' mm · 差值 '+(radii[0]-radii[1]).toFixed(2)+' mm，方向未预设。':'保持其他输入不变，比较齿痕响应减半前后的全心尺度。';
@@ -415,14 +419,14 @@ function message(s,err=false){
 function clear(){
   revision++;data?.img.close();data=null;$('file').value='';
   active=-1;seed=0;$('structure').value='all';identifier++;adding=false;overlay=true;viewer?.reset();cut=false;
-  kind='joint';probe=[];cracks=fissureSamples(null);
+  kind='joint';probe=[];cracks=fissureSamples(null);measure='local';stacked=true;wire=highlight=amplify=false;
   generated=true;$('strength').value=100;
   $('photo').width=0;message('');refresh();
 }
 $('clear').onclick=clear;
 $('jointDemo').onclick=()=>{
   document.body.classList.add('closeUp');overview(false);clear();
-  $('surfacePanel').scrollIntoView({block:'nearest'});
+  document.querySelector('.stage').scrollIntoView({block:'nearest'});
 };
 $('overlay').onclick=()=>{overlay=!overlay;adding=false;message('');paint($('photo'),data,overlay);refresh();};
 async function upload(file,publicExample=false){

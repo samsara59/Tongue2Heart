@@ -128,7 +128,7 @@ export async function createViewer(canvas,select){
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));
   const scene=new T.Scene(), camera=new T.PerspectiveCamera(31,1,.1,50);
   const controls=new OrbitControls(camera,canvas);
-  controls.enablePan=false; controls.minDistance=2; controls.maxDistance=9;
+  controls.enablePan=false; controls.minDistance=2; controls.maxDistance=14;
   scene.add(new T.HemisphereLight(0xfff9f0,0xe7e1f8,.92));
   for(const [x,y,z,col,intensity] of [[-3,5,4,0xfff4eb,2.15],[1,3,-3,0xffeed9,2.3],[3,-1,2,0xd6ebff,0.62]]){
     const light=new T.DirectionalLight(col,intensity);
@@ -219,7 +219,6 @@ export async function createViewer(canvas,select){
     }
     return {diffs,limit,peaks};
   }
-  const panel=createSurfacePanel({renderer:preview,scene:gallery,mesh:model,mean,select,region:i=>names[labels[i]]});
   const isolate=document.getElementById('structure');
   names.forEach((name,i)=>isolate.add(new Option(name,codes[i])));
   let group=-1;
@@ -228,10 +227,13 @@ export async function createViewer(canvas,select){
   const layer=document.getElementById('markers');
   const pos=mesh.geometry.attributes.position;
   const world=i=>new T.Vector3().fromBufferAttribute(pos,i).multiplyScalar(SCALE);
+  let unified=false;
+  const panel=createSurfacePanel({mesh,camera,world,region:i=>names[labels[i]],layer,canvas});
   function render(){
     renderer.render(scene,camera);
     if(!state)return;
-    if(stacked)drawMean();
+    if(stacked)drawMean(unified ? .135 : .40);
+    if(unified){panel.render();return;}
     const points=[],w=layer.clientWidth,h=layer.clientHeight;
     for(const [i,a] of state.probes.entries()){
       const pin=layer.children[i];
@@ -276,21 +278,37 @@ export async function createViewer(canvas,select){
       center=box.getCenter(new T.Vector3());
       distance=Math.max(2.1,box.getSize(new T.Vector3()).length()*1.9);
     }
-    camera.position.set(.42,.34,1).normalize().multiplyScalar(distance*Math.max(1,1.05/camera.aspect)).add(center);
+    if(unified){
+      center.set(0,.065,0);
+      camera.position.set(0,0,Math.max(5.45,(canvas.clientWidth<540?6.3:5.2)/camera.aspect)).add(center);
+    }else camera.position.set(.42,.34,1).normalize().multiplyScalar(distance*Math.max(1,1.05/camera.aspect)).add(center);
     controls.target.copy(center);controls.update();render();
   };
   isolate.onchange=reset;
   const resize=()=>{
     const {clientWidth:w,clientHeight:h}=canvas;
     if(!w||!h)return;
-    renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();render();
+    renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+    if(unified)reset();else render();
   };
   new ResizeObserver(resize).observe(canvas);resize();reset();
-  function update(result,strength,wire,cut,index,highlight,superpose,amplify,mode){
+  function update(result,strength,wire,cut,index,highlight,superpose,amplify,mode,source){
+    const old=unified;
+    unified=document.body.classList.contains('closeUp');
+    if(unified){
+      isolate.value='all';group=-1;mesh.geometry.setDrawRange(0,mesh.geometry.index.count);
+      strength=1;superpose=true;amplify=false;cut=wire=highlight=false;
+    }
+    if(old!==unified){
+      for(const button of layer.children){button.removeAttribute('style');button.removeAttribute('aria-label');}
+      renderer.setPixelRatio(unified?2:Math.min(devicePixelRatio,2));
+      const w=canvas.clientWidth,h=canvas.clientHeight;
+      if(w&&h){renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+    }
     active=index;amount=strength;
     stacked=superpose&&amount===1;
     displayScale=stacked&&amplify?5:1;
-    traces.hidden=!stacked;
+    traces.hidden=!stacked||unified;
     if(!stacked)traces.replaceChildren();
     layer.classList.toggle('labeled',stacked);
     if(previous!==result){
@@ -310,9 +328,10 @@ export async function createViewer(canvas,select){
     state.probes.forEach((p,i)=>describePin(layer.children[i],p,mode));
     const g=mesh.geometry,attr=g.attributes.color;
     const selected=state.probes[active];
-    heat=!!(amount&&selected?.map);
+    heat=!!(!unified&&amount&&selected?.map);
     attr.array.set(colors);
-    if(stacked&&!heat){
+    if(unified)panel.update(state,active,source);
+    else if(stacked&&!heat){
       const body=new T.Color(0xe4795c);
       for(let i=0;i<n;i++)body.toArray(attr.array,3*i);
     }
@@ -353,7 +372,7 @@ export async function createViewer(canvas,select){
     document.getElementById('refScale').hidden=!reference;
     document.querySelector('.legend').hidden=heat||reference||stacked;
     document.getElementById('scale').hidden=!heat||stacked;
-    document.getElementById('stackLegend').hidden=!stacked;
+    document.getElementById('stackLegend').hidden=!stacked||unified;
     document.getElementById('stackSolid').textContent=heat?'遮挡对照':'生成面';
     document.getElementById('stackZoom').textContent=displayScale===1?'实际比例':'位移显示 ×5';
     document.getElementById('stackZoom').classList.toggle('zoomed',displayScale!==1);
@@ -363,8 +382,7 @@ export async function createViewer(canvas,select){
     mesh.material.wireframe=wire;
     mesh.material.transparent=cut;mesh.material.opacity=cut ? .29 : 1;
     mesh.material.depthWrite=!cut;
-    render();
-    panel.update(state,active);
+    if(old!==unified)reset();else render();
     return state.probes.map(({map,effect,curve,relief,group,...a})=>a);
   }
   function focus(i){

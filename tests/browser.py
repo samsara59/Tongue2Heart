@@ -32,10 +32,15 @@ with sync_playwright() as pw:
     page.locator('#loading[hidden]').wait_for(state='attached',timeout=60000)
     page.screenshot(path=work/'desktop.png',full_page=True)
     def surface_snap(name):
-        box=page.locator('#surfacePanel').bounding_box()
-        page.screenshot(path=work/name,full_page=True,clip=dict(x=70,y=75,width=1300,height=box['y']+box['height']-54))
-    assert page.is_visible('#bendMap') and not page.is_visible('#toothMap')
-    surface_snap('surface-public.png')
+        assert page.is_visible('#scene') and page.is_visible('#surfaceInk')
+        assert not page.is_visible('.comparePanel')
+        assert page.locator('.stage').count()==1
+        assert '°' in page.get_attribute('#surfaceInk','aria-label')
+        with page.expect_download() as export:
+            page.click('#saveOverview')
+        export.value.save_as(work/name)
+        assert (work/name).read_bytes().startswith(b'\x89PNG')
+    surface_snap('combined-public.png')
     page.click('#best')
     def overview(name):
         bounds=page.locator('.comparePanel').bounding_box()
@@ -195,13 +200,10 @@ with sync_playwright() as pw:
     page.locator('#sample:not([hidden])').wait_for()
     page.wait_for_function("document.querySelectorAll('#pairList button').length===8")
     page.evaluate('window.scrollTo(0,0)')
-    assert page.is_visible('#toothMap') and page.is_visible('#bendMap')
-    assert page.locator('#profileGraph svg').count()==1
-    surface_snap('surface-demo.png')
-    assert '°' in page.get_attribute('#bendMap','aria-label')
+    surface_snap('combined-demo.png')
     page.set_viewport_size(dict(width=390,height=844))
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-    page.locator('#surfacePanel').screenshot(path=work/'surface-mobile.png')
+    page.locator('.stage').screenshot(path=work/'combined-mobile.png')
     page.set_viewport_size(dict(width=1440,height=900))
     page.evaluate('window.scrollTo(0,0)')
     page.click('#best')
@@ -235,9 +237,7 @@ with sync_playwright() as pw:
             page.set_viewport_size(dict(width=1440,height=960))
             page.click('#surfaceTab')
             page.evaluate('window.scrollTo(0,0)')
-            surface_snap('surface-local.png')
-            page.locator('#preview').screenshot(path=work/'surface-input.png')
-            page.locator('#centerCard').screenshot(path=work/'surface-all.png')
+            surface_snap('combined-local.png')
             assert len(both['withoutCentralCracks'])==24*32
             print('Smoothness',both['centralSmoothness'])
             for p in both['pairs']:
@@ -247,19 +247,13 @@ with sync_playwright() as pw:
                     print(p['tag'],s['changeDeg'])
                 else:
                     assert next(v for v in p['profile'] if v['x']==0)['vertex']==p['vertex']
-            page.locator('#toothChoices button').first.click()
-            assert 'T1' in page.inner_text('#toothStat')
-            page.locator('#crackChoices button').nth(1).click()
-            assert 'C1' in page.inner_text('#bendStat')
-            surface_snap('surface-one.png')
-            page.locator('#crackChoices button').first.click()
-            assert 'T1' in page.inner_text('#toothStat')
-            for point in both['pairs']:
-                tag=point['tag']
-                card='tooth' if point['channel']=='marks' else 'center'
-                picker='tooth' if card=='tooth' else 'crack'
-                page.locator('#'+picker+'Choices').get_by_text(tag,exact=True).click()
-                page.locator('#'+card+'Card').screenshot(path=work/('surface-'+tag+'.png'))
+            for idx,point in enumerate(both['pairs']):
+                page.locator('#markers button').nth(idx).click(timeout=5000)
+                description=page.get_attribute('#surfaceInk','aria-label')
+                assert all(p['tag'] in description for p in both['pairs'])
+                assert point['tag']+(' 单段' if point['channel']=='cracks' else ' 取样路径') in description
+            page.click('#fullLabels')
+            assert '全部裂纹段' in page.get_attribute('#surfaceInk','aria-label')
             page.click('#best')
             page.evaluate('window.scrollTo(0,0)')
             page.wait_for_timeout(300)
@@ -322,6 +316,8 @@ with sync_playwright() as pw:
         page.click('#remove')
         assert page.locator('#photoPins button').count()==count
         page.click('#overlay')
+    if page.is_visible('#surfaceInk'):
+        page.click('#best')
     with page.expect_download(timeout=30000) as download:
         page.click('#download')
     obj=download.value.path().read_text()
@@ -338,8 +334,8 @@ with sync_playwright() as pw:
     page.goto('about:blank')
     page.goto(url+'#demo',wait_until='networkidle',timeout=90000)
     page.locator('#loading[hidden]').wait_for(state='attached',timeout=60000)
-    assert page.is_visible('#toothMap') and page.is_visible('#bendMap') and page.is_visible('#sample')
-    assert '手绘示意' in page.inner_text('#surfOrigin')
+    assert page.is_visible('#surfaceInk') and page.is_visible('#sample')
+    assert '手绘示意' in page.get_attribute('#surfaceInk','aria-label')
     print('Checks completed',bad)
     assert not bad
     browser.close()

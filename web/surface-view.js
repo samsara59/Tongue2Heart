@@ -1,52 +1,15 @@
 import * as T from './vendor/three.js';
 
 const $=id=>document.getElementById(id);
-const fmt=(value,k=3)=>Math.abs(value).toFixed(k);
-const difference=(v,k=3)=>Math.abs(v)<.5*10**(-k)?'≈0':(v>0?'+':'−')+fmt(v,k);
-const accent=v=>v>0?'#b64523':v<0?'#145dab':'#405751';
+const ink='#143a41',muted='#49656b',blue='#1158ad',red='#b83916',green='#07776e';
+const hue=d=>d<0?blue:d>0?red:muted;
+const signed=(v,k)=>Math.abs(v)<.5*10**(-k)?'≈0':(v>0?'+':'−')+Math.abs(v).toFixed(k);
+const relief=d=>d==null?'凹凸未定':Math.abs(d)<.0005?'约 0 mm':(d>0?'更凸 ':'更凹 ')+Math.abs(d).toFixed(3)+' mm';
 
-// Plot the actual responses along the mesh walk, without curve fitting.
-function profilePlot(points){
-  if(!points?.length)return '<p>此处无法提取可靠的双侧路径。</p>';
-  const width=Math.max(...points.map(p=>Math.abs(p.x))),peak=points.find(p=>p.x===0);
-  const scale=Math.max(.0005,...points.map(p=>Math.abs(p.mm)));
-  const x=p=>177+140*p.x/width,y=p=>63-40*p.mm/scale;
-  const path=points.map(p=>x(p)+','+y(p)).join(' ');
-  return '<svg viewBox="0 0 354 138" role="img" aria-label="沿白线的局部凹凸差，单位毫米">'+
-    '<text x="8" y="13">局部位移差 · mm</text><text x="346" y="13" text-anchor="end">标记处 '+difference(peak.mm)+'</text>'+
-    '<path stroke="#ced9d6" stroke-dasharray="4 3" d="M25 63H329 M177 22V106"/>'+
-    '<text x="7" y="36" fill="#b64523">凸</text><text x="7" y="67">0</text><text x="7" y="103" fill="#145dab">凹</text>'+
-    '<polyline points="'+path+'" stroke="#315a57" stroke-width="2.1" fill="none" stroke-linejoin="round"/>'+
-    points.map(p=>'<circle cx="'+x(p)+'" cy="'+y(p)+'" r="'+(p===peak?5.5:3.6)+'" fill="'+accent(p.mm)+'" stroke="white" stroke-width="1.2"><title>'+difference(p.mm,4)+' mm</title></circle>').join('')+
-    '<text x="24" y="129">−'+fmt(width,1)+'</text><text x="177" y="129" text-anchor="middle">取样点</text><text x="332" y="129" text-anchor="end">+'+fmt(width,1)+' mm</text></svg>';
-}
-
-function bendPlot(probes){
-  const scores=probes.filter(p=>p.curve);
-  const limit=Math.max(.000001,...scores.map(p=>Math.abs(p.smoothness.changeDeg)));
-  return '<div class="bendTitle">逐段遮挡对照 · 保留时减去遮挡时</div>'+scores.map(p=>{
-    const d=p.smoothness.changeDeg;
-    return '<div class="bendRow"><b>'+p.tag+'</b><span><i style="'+(d<0?'right':'left')+
-      ':50%;width:'+49*Math.abs(d)/limit+'%;background:'+accent(d)+'"></i></span><em style="color:'+accent(d)+'">'+
-      difference(d,4)+'°</em></div>';
-  }).join('')+'<div class="bendEnds"><span>更平缓</span><span>0</span><span>转折更大</span></div>';
-}
-
-function choices(el,probes,chosen,select,union){
-  el.replaceChildren();
-  function add(tag,index,pressed){
-    const button=document.createElement('button');
-    button.textContent=tag;button.setAttribute('aria-pressed',String(pressed));
-    button.onclick=()=>select(index);el.append(button);
-  }
-  if(union)add('全部',-1,!chosen);
-  for(const p of probes)add(p.tag,p.id-1,p===chosen);
-}
-
-// Mark two visible examples of opposite signs. Only the frontmost surface
-// is eligible. These are local vertex averages, not whole-region scores.
-function markBends(ctx,camera,object,position,values,region){
-  const ray=new T.Raycaster(),{width:w,height:h}=ctx.canvas;
+// Two visible examples of the central angle field. Retain their vertex IDs
+// during rotation so that all leaders remain attached to the same surface.
+function examples(mesh,camera,world,signal,w,h){
+  const ray=new T.Raycaster(),values=signal.values;
   const ordered=Array.from(values.keys()).filter(i=>Number.isFinite(values[i])&&Math.abs(values[i])>=.005)
     .sort((i,j)=>Math.abs(values[j])-Math.abs(values[i]));
   const picks=[];
@@ -54,141 +17,209 @@ function markBends(ctx,camera,object,position,values,region){
     let tries=0;
     for(const i of ordered){
       if(Math.sign(values[i])!==sign)continue;
-      const world=position(i),p=world.clone().project(camera),x=(1+p.x)*w/2,y=(1-p.y)*h/2;
-      if(picks.some(a=>Math.hypot(a.x-x,a.y-y)<62))continue;
+      const vertex=world(i),p=vertex.clone().project(camera);
+      if(picks.some(a=>Math.hypot((a.x-p.x)*w,(a.y-p.y)*h)<.18*h))continue;
       if(++tries>96)break;
       ray.setFromCamera(p,camera);
-      ray.far=ray.ray.origin.distanceTo(world)-.00001;
-      if(ray.intersectObject(object,false).length)continue;
-      picks.push({x,y,i});break;
+      ray.far=ray.ray.origin.distanceTo(vertex)-.00001;
+      if(ray.intersectObject(mesh,false).length)continue;
+      picks.push({x:p.x,y:p.y,i});break;
     }
   }
-  picks.sort((a,b)=>a.x-b.x);
-  const labels=[];
-  for(const [k,{x,y,i}] of picks.entries()){
-    const d=values[i],color=accent(d),text=difference(d,2)+'°',name=region(i);
-    const left=picks.length===1?x>w/2:k===0;
-    const bx=left?8:w-176,by=Math.max(8,Math.min(h-98,y-45+(y<h/2?-65:65)));
-    ctx.beginPath();ctx.moveTo(left?bx+168:bx,by+45);ctx.lineTo(x,y);
-    ctx.strokeStyle='white';ctx.lineWidth=10;ctx.stroke();
-    ctx.strokeStyle=color;ctx.lineWidth=5;ctx.stroke();
-    ctx.beginPath();ctx.arc(x,y,12,0,2*Math.PI);
-    ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='white';ctx.stroke();
-    ctx.beginPath();ctx.roundRect(bx,by,168,90,16);ctx.fill();
-    ctx.fillStyle='white';ctx.textAlign='center';ctx.font='600 27px system-ui';
-    ctx.fillText(name,bx+84,by+34);
-    ctx.font='bold 35px system-ui';ctx.fillText(text,bx+84,by+76);
-    labels.push(name+' '+text);
-  }
-  ctx.canvas.setAttribute('aria-label','中部局部转角变化示例 '+labels.join('，'));
+  return picks.map(a=>a.i);
 }
 
-export function createSurfacePanel({renderer,scene,mesh,mean,select,region}){
-  // A separate scene keeps its draw range and colors out of the OBJ,
-  // the four-way comparison, and the interactive full heart.
-  const study=scene.clone(),object=study.children.find(o=>o.isMesh);
-  const g=object.geometry=mesh.geometry.clone(),attr=g.attributes;
-  object.material=mesh.material.clone();object.material.roughness=.76;
-  const n=mean.length/3,scale=object.scale.x;
-  const position=i=>new T.Vector3().fromBufferAttribute(attr.position,i).multiplyScalar(scale);
-  const cold=new T.Color(0x155bc4),hot=new T.Color(0xe34b20),mid=new T.Color(0xffefd3),off=new T.Color(0xb2c1c3);
-  const color=new T.Color();
-  function image(canvas,field,signal,point){
-    const {values,limit}=signal;
-    for(let i=0;i<n;i++){
-      const value=values[i];
-      if(!Number.isFinite(value))color.copy(off);
-      else color.copy(mid).lerp(value<0?cold:hot,Math.sqrt(Math.min(1,Math.abs(value)/(limit||1))));
-      color.toArray(attr.color.array,i*3);
+function pen(ctx){
+  ctx.lineCap=ctx.lineJoin='round';
+  function text(t,x,y,size=14,fill=ink,weight=500,align='left',max=1450){
+    ctx.fillStyle=fill;ctx.font=weight+' '+size+'px "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif';
+    ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(t,x,y,max);
+  }
+  function rect(x,y,w,h,r,fill,stroke,width=1){
+    ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+  }
+  function path(pts,stroke,width=1.5,dash=false){
+    ctx.beginPath();ctx.strokeStyle=stroke;ctx.lineWidth=width;
+    if(dash)ctx.setLineDash([4,4]);
+    pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function marker(x,y,r,fill,diamond=false,stroke='white'){
+    ctx.save();ctx.translate(x,y);ctx.beginPath();
+    if(diamond){ctx.rotate(Math.PI/4);ctx.rect(-r,-r,2*r,2*r);}
+    else ctx.arc(0,0,r,0,2*Math.PI);
+    ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();ctx.restore();
+  }
+  return {text,rect,path,marker};
+}
+
+function layout(items,w,h){
+  const narrow=w<540,top=narrow?99:98,bottom=h-(narrow?125:100);
+  const sorted=items.sort((a,b)=>a.x-b.x);
+  const half=Math.ceil(items.length/2);
+  const sides=[sorted.slice(0,half),sorted.slice(half)];
+  for(const [side,group] of sides.entries()){
+    group.sort((a,b)=>a.y-b.y);
+    const gap=Math.min(narrow?50:68,(bottom-top)/Math.max(1,group.length-1));
+    let prev=top-gap;
+    for(const [j,a] of group.entries()){
+      a.left=!side;a.tight=gap<48;a.small=narrow;
+      a.w=narrow?Math.min(90,w*.245):Math.min(140,w*.209);
+      a.h=Math.min(gap-4,a.point?.curve?59:49);
+      a.by=Math.max(prev+gap,Math.min(a.y,bottom-gap*(group.length-1-j)));
+      a.bx=side?w-a.w-(narrow?4:14):narrow?4:14;
+      prev=a.by;
     }
-    for(let i=0;i<mean.length;i++)attr.position.array[i]=mean[i]+field[i];
-    attr.position.needsUpdate=attr.color.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
-    const aim=new T.Vector3(0,0,1),index=g.index.array;
-    let start=0,end=index.length;
-    if(point){
-      const group=point.group;
-      start=group.first;end=start+group.count;
-      aim.fromArray(point.signed.outward);
+  }
+}
+
+function annotate(draw,items,active){
+  const {path,marker,rect,text}=draw;
+  for(const {x,y,bx,by,w,left,value,rear} of items){
+    const end=left?bx+w:bx;
+    const trace=[[x,y],[end+(left?8:-8),by],[end,by]];
+    path(trace,'#ffffffcc',4.4);path(trace,hue(value),1.6,rear);
+  }
+  for(const {x,y,mx,my,bx,by,w,h,small,tight,point:p,name,value,index,button} of items){
+    const accent=hue(value),selected=index===active,top=by-h/2;
+    if(p){
+      path([[mx,my],[x,y]],'#174e52',1.7);
+      marker(mx,my,4.5,'white',false,green);
     }
-    g.setDrawRange(start,end-start);
-    const box=new T.Box3();
-    for(let i=start;i<end;i++)box.expandByPoint(position(index[i]));
-    const center=box.getCenter(new T.Vector3());
-    const camera=new T.OrthographicCamera(-1,1,1,-1,.01,30);
-    if(Math.abs(aim.y)>.96)camera.up.set(0,0,1);
-    camera.position.copy(center).addScaledVector(aim,7);camera.lookAt(center);
-    camera.updateMatrixWorld(true);
-    const bounds=new T.Box3();
-    for(let i=start;i<end;i++)bounds.expandByPoint(position(index[i]).applyMatrix4(camera.matrixWorldInverse));
-    const size=bounds.getSize(new T.Vector3()),middle=bounds.getCenter(new T.Vector3());
-    const aspect=canvas.width/canvas.height,h=Math.max(size.y,size.x/aspect)*.55;
-    camera.left=middle.x-h*aspect;camera.right=middle.x+h*aspect;
-    camera.top=middle.y+h;camera.bottom=middle.y-h;
-    camera.updateProjectionMatrix();
-    renderer.render(study,camera);
-    const ctx=canvas.getContext('2d'),w=canvas.width,height=canvas.height;
-    ctx.clearRect(0,0,w,height);ctx.drawImage(renderer.domElement,0,0,w,height);
-    if(!point)markBends(ctx,camera,object,position,values,region);
-    if(point){
-      const xy=id=>{
-        const p=position(id).project(camera);return [(p.x+1)*w/2,(1-p.y)*height/2];
-      };
-      ctx.lineJoin='round';ctx.lineCap='round';
-      ctx.beginPath();
-      for(const [j,p] of point.profile.entries()){
-        const [a,b]=xy(p.vertex);if(!j)ctx.moveTo(a,b);else ctx.lineTo(a,b);
+    marker(x,y,selected?7:5.4,accent,!p);
+    rect(bx,top,w,h,9,selected?'#fff7db':'#fffffff7',selected?'#ce9221':'#cbdbdc',selected?2:1);
+    const cx=bx+w/2,compact=small||tight;
+    if(!p){
+      if(h<34)text('◆ '+name+' '+signed(value,2)+'°',cx,by,11,accent,700,'center',w-5);
+      else{
+        text('◆ '+name,cx,by-9,compact?10:13,ink,700,'center',w-4);
+        text((compact?'':value>0?'转折增大 ':'更平缓 ')+signed(value,2)+'°',cx,by+9,compact?11:14,accent,700,'center',w-5);
       }
-      ctx.lineWidth=8;ctx.strokeStyle='#122a3599';ctx.stroke();
-      ctx.lineWidth=4;ctx.strokeStyle='white';ctx.stroke();
-      const [a,b]=xy(point.vertex);
-      ctx.beginPath();ctx.arc(a,b,14,0,Math.PI*2);ctx.fillStyle=accent(point.signed.featureLocalMM);
-      ctx.fill();ctx.lineWidth=6;ctx.stroke();
+      continue;
     }
+    const angle=p.smoothness?.changeDeg,tag=p.tag;
+    const color=p.channel==='marks'?'#18556a':'#99520b';
+    if(h<33){
+      text(tag+' '+(angle!=null?signed(angle,4)+'°':relief(value)),cx,by,11,accent,700,'center',w-5);
+    }else{
+      const hasAngle=angle!=null&&h>=44,first=by-(hasAngle?17:9);
+      if(!compact){
+        const r=bx+9;rect(r,first-8,31,17,6,color);
+        text(tag,r+15.5,first,12,'white',700,'center',29);
+        text(name,r+38,first,13,ink,700,'left',w-53);
+      }else text(tag+' '+name,cx,first,11,color,700,'center',w-6);
+      text(relief(value),cx,by+(hasAngle?1:9),compact?11:14,accent,700,'center',w-6);
+      if(hasAngle)text('中部 '+signed(angle,4)+'°',cx,by+17,compact?10:12,hue(angle),600,'center',w-6);
+    }
+    Object.assign(button.style,{left:cx+'px',top:by+'px',width:w+'px',height:h+'px'});
+    button.setAttribute('aria-pressed',String(selected));
+    button.title=tag+' · '+name+' · '+relief(value)+(angle!=null?' · 单段中部平均转角 '+signed(angle,4)+'°':'');
+    button.setAttribute('aria-label',button.title);
   }
-  const key=(el,left,right,max,unit)=>{
-    el.innerHTML='<span>'+left+'</span><i></i><span>'+right+'</span><b>±'+fmt(max,unit==='°'?2:3)+unit+'</b>';
-  };
-  let previous,chosenTooth,chosenCrack,lastActive;
-  function update(state,active){
-    if(!document.body.classList.contains('closeUp')){previous=null;return;}
-    if(state===previous&&active===lastActive)return;
-    lastActive=active;
-    const teeth=state.probes.filter(p=>p.channel==='marks'&&p.signed?.featureLocalMM!=null);
-    const cracks=state.probes.filter(p=>p.channel==='cracks'&&p.curve);
-    if(state!==previous){
-      chosenTooth=teeth.slice().sort((a,b)=>a.signed.featureLocalMM-b.signed.featureLocalMM)[0];
-      if(chosenTooth?.signed.featureLocalMM>=0)chosenTooth=teeth.slice().sort((a,b)=>b.signed.featureLocalMM-a.signed.featureLocalMM)[0];
-      chosenCrack=null;
+}
+
+// The WebGL mesh, reference wire and label overlay share the live camera.
+// The heatmap encodes only angle changes. The circles encode local offsets.
+export function createSurfacePanel({mesh,camera,world,region,layer,canvas}){
+  const overlay=$('surfaceInk'),ctx=overlay.getContext('2d');
+  const cool=new T.Color(0x1457ce),warm=new T.Color(0xe13916);
+  const mid=new T.Color(0xffe6cb),off=new T.Color(0xdea68e),color=new T.Color();
+  let state,signal,tooth,crack,active=-1,spots,origin;
+  function update(next,idx,source){
+    if(next!==state||idx<0){tooth=null;crack=null;}
+    state=next;active=idx;origin=source;
+    const selected=state.probes[active];
+    if(selected?.curve)crack=selected;
+    if(selected?.channel==='marks')tooth=selected;
+    const curve=crack?.curve||state.union;
+    if(curve!==signal)spots=null;
+    signal=curve;
+    const attr=mesh.geometry.attributes.color;
+    for(let i=0;i<attr.count;i++){
+      const v=signal?.values[i];
+      if(!Number.isFinite(v))color.copy(off);
+      else color.copy(mid).lerp(v<0?cool:warm,Math.min(1,Math.pow(Math.abs(v)/(signal.limit||1),.4)));
+      color.toArray(attr.array,3*i);
     }
-    if(active<0)chosenCrack=null;
-    previous=state;
-    const pick=state.probes[active];
-    if(teeth.includes(pick))chosenTooth=pick;
-    if(cracks.includes(pick))chosenCrack=pick;
-    const tooth=chosenTooth,curve=chosenCrack?.curve||state.union;
-    $('toothCard').hidden=!tooth;$('centerCard').hidden=!curve;
-    $('noSurface').hidden=!!(tooth&&curve);
-    $('noSurface').querySelector('span').textContent=(!tooth&&!curve?'没有可比较的标记':!tooth?'没有可比较的齿痕点':'没有可比较的中央裂纹段')+'，未生成对应读数。';
-    if(tooth){
-      choices($('toothChoices'),teeth,tooth,select,false);
-      const d=tooth.signed.featureLocalMM;
-      $('toothStat').innerHTML='<strong style="color:'+accent(d)+'">'+(Math.abs(d)<.0005?'约 0':(d<0?'更凹 ':'更凸 ')+fmt(d))+' mm</strong><span>'+tooth.tag+' · '+tooth.region+'</span>';
-      image($('toothMap'),state.full,tooth.relief,tooth);
-      key($('toothKey'),'更凹','更凸',tooth.relief.limit,' mm');
-      $('profileGraph').innerHTML=profilePlot(tooth.profile);
-      $('toothNote').textContent='白线沿网格取样，圆点是响应峰值。曲线显示扣除周围移动后的差值，纵轴放大。不能据此认定存在缺损。';
-    }
-    if(curve){
-      choices($('crackChoices'),cracks,chosenCrack,select,true);
-      const s=curve.summary,d=s.changeDeg;
-      const desc=Math.abs(d)<.00005?'变化约为零':d<0?'转角减小':'转角增大';
-      $('bendStat').innerHTML='<strong style="color:'+accent(d)+'">平均'+desc+' '+difference(d,4)+'°</strong><span>'+(chosenCrack?.tag||'全部裂纹段')+'</span>';
-      image($('bendMap'),state.full,curve,null);
-      key($('bendKey'),'更平缓','转折更大',curve.limit,'°');
-      $('bendGraph').innerHTML=bendPlot(cracks);
-      const pct=s.maskedDeg>1e-8?'（'+difference(100*d/s.maskedDeg,3)+'%）':'';
-      $('bendNote').textContent='中部平均转角从遮挡时的 '+fmt(s.maskedDeg,4)+'° 变为保留时的 '+fmt(s.keptDeg,4)+'°'+pct+'。图中数字为局部变化，灰区未计入。';
-    }
+    attr.needsUpdate=true;
+    $('fullLabels').hidden=active<0;
+    $('saveOverview').disabled=false;
   }
-  return {update};
+  function render(){
+    if(!state)return;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w||!h)return;
+    if(overlay.width!==2*w||overlay.height!==2*h){overlay.width=2*w;overlay.height=2*h;}
+    ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,w,h);
+    const draw=pen(ctx),{path,text,rect,marker}=draw;
+    const xy=p=>{
+      const front=p.dot(camera.position)>0;
+      const v=p.project(camera);
+      return {x:(v.x+1)*w/2,y:(1-v.y)*h/2,rear:!front};
+    };
+    const at=i=>xy(world(i)),items=[];
+    const teeth=state.probes.filter(p=>p.channel==='marks'&&p.profile?.length);
+    const featured=tooth||teeth.slice().sort((a,b)=>a.signed.featureLocalMM-b.signed.featureLocalMM)[0];
+    if(featured?.profile?.length){
+      const route=featured.profile.map(p=>{const {x,y}=at(p.vertex);return [x,y];});
+      path(route,'#153c47b0',5);path(route,'white',2.8);
+      featured.profile.forEach((p,i)=>marker(...route[i],2.3,hue(p.mm)));
+    }
+    for(const [index,p] of state.probes.entries()){
+      const button=layer.children[index];
+      button.hidden=true;
+      if(p.vertex==null)continue;
+      const point=at(p.vertex);
+      if(point.x<0||point.x>w||point.y<0||point.y>h)continue;
+      button.hidden=false;
+      const ref=xy(new T.Vector3().fromArray(p.ref).multiplyScalar(mesh.scale.x));
+      items.push({...point,index,button,point:p,name:p.region,value:p.signed?.featureLocalMM,mx:ref.x,my:ref.y});
+    }
+    if(signal){
+      spots??=examples(mesh,camera,world,signal,w,h);
+      for(const i of spots){
+        const p=at(i);
+        if(p.x>=0&&p.x<=w&&p.y>=0&&p.y<=h)items.push({...p,name:region(i),value:signal.values[i]});
+      }
+    }
+    layout(items,w,h);
+    annotate(draw,items,active);
+    const narrow=w<540,margin=narrow?8:20,center=w/2;
+    const s=signal?.summary;
+    const title=s?(crack?crack.tag+' 单段':'全部裂纹段')+' · 中部平均转角 '+signed(s.changeDeg,4)+'°':'未检出中央裂纹候选';
+    const note=s?'遮挡 '+s.maskedDeg.toFixed(4)+'°  →  保留 '+s.keptDeg.toFixed(4)+'°':'未计算转角差';
+    rect(0,0,w,66,0,'#f5f9f8f5');
+    if(!narrow){
+      text('齿痕与裂纹 · 全心叠加',margin,22,18,ink,700,'left',w*.43);
+      text(origin,margin,47,13,muted,500,'left',w*.41);
+      text(title,w-margin,22,16,hue(s?.changeDeg),700,'right',w*.50);
+      text(note,w-margin,47,13,muted,500,'right');
+    }else{
+      text(title,center,15,15,hue(s?.changeDeg),700,'center',w-16);
+      text(note,center,35,12,muted,500,'center',w-16);
+      text(origin,center,53,11,muted,500,'center',w-16);
+    }
+    const key=featured?'白线为 '+featured.tag+' 取样路径':'未检测到可取样的齿痕';
+    const lines=narrow?['● T 齿痕  /  C 裂纹　蓝凹 · 红凸（mm）','◆ 中部转角　蓝色更平缓 · 红色转折增大','青色线框为平均心脏　'+key,'保留减遮挡 · 模型响应，无法判断真实缺陷']:
+      ['●  T 齿痕  /  C 裂纹     蓝凹 · 红凸（mm）        ◆  中部转角     蓝色更平缓 · 红色转折增大（°）',
+       '青色线框与空心点为均值　·　'+key+'　·　保留减遮挡，无法判断真实缺陷'];
+    const start=h-(narrow?91:63);
+    rect(0,start,w,h-start,0,'#f5f9f8f5');
+    lines.forEach((t,i)=>text(t,center,start+(narrow?14:19)+i*(narrow?20:25),narrow?11.5:i?12:13.5,i?muted:ink,i?500:600,'center',w-15));
+    overlay.setAttribute('aria-label',[origin,title,note,key,...items.map(a=>a.button?.title||a.name+' 局部转角 '+signed(a.value,2)+'°')].join('，'));
+  }
+  function save(){
+    const out=document.createElement('canvas');
+    out.width=overlay.width;out.height=overlay.height;
+    const c=out.getContext('2d');c.fillStyle='#f5f9f8';c.fillRect(0,0,out.width,out.height);
+    c.drawImage(canvas,0,0,out.width,out.height);c.drawImage(overlay,0,0);
+    out.toBlob(blob=>{
+      if(!blob)return;
+      const link=document.createElement('a');link.download='Tongue2Heart-overview.png';
+      link.href=URL.createObjectURL(blob);link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
+    });
+  }
+  $('saveOverview').onclick=save;
+  return {update,render};
 }

@@ -1,68 +1,35 @@
-#surfacePanel{display:none;min-width:0}
-.closeUp #surfacePanel{display:block;order:-3}
-.surfHeader,.surfTitle,.surfStat,.surfKey,.surfPicker,#noSurface{display:flex;align-items:center;gap:8px}
-.surfHeader,.surfStat,#noSurface{justify-content:space-between}
-.surfHeader{padding:0 3px 10px}
-#surfOrigin,.surfaceFoot,#surfacePanel p,#noSurface{font-size:12px;color:#516863;line-height:1.65}
-.surfaceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.surfaceGrid article{border:1px solid #d9e4df;background:#fff;border-radius:18px;padding:17px;min-width:0}
-.surfTitle h3{color:var(--ink);font-size:16px;margin:0}
-.surfTitle span{font:700 14px/25px system-ui;color:white;background:#155467;width:25px;text-align:center;border-radius:50%}
-#centerCard .surfTitle span{background:#99540e}
-.surfPicker{margin:12px 0 8px;gap:5px;flex-wrap:wrap}
-.surfPicker button{border:1px solid #d8e3df;color:#405c55;border-radius:7px;padding:4px 9px;font-size:12px;min-width:34px;min-height:28px}
-.surfPicker button[aria-pressed=true]{background:#14645b;color:white;border-color:#14645b}
-.surfStat{min-height:37px;flex-wrap:wrap;gap:3px}
-.surfStat strong{font-size:19px;letter-spacing:-.5px;line-height:1.25;font-variant-numeric:tabular-nums}
-.surfStat span{color:#45665f;font-size:12px}
-.surfaceArt{background:radial-gradient(closest-side,#fff,#f3f6f5);border-radius:12px;margin-top:6px;position:relative;overflow:hidden}
-.surfaceArt canvas{display:block;width:100%;height:clamp(182px,17vw,239px);object-fit:contain}
-.surfKey{margin:8px 0;font-size:11px;color:#3c5853;gap:5px}
-.surfKey i{background:linear-gradient(90deg,#155bc4,#ffefd3,#e34b20);height:7px;border-radius:8px;flex:1;max-width:140px}
-.surfKey b{font-weight:500;margin-left:auto;color:#576866}
-.surfGraph{min-height:123px;border-top:1px solid #e4ebe9;display:flex;flex-direction:column;justify-content:center;color:#455e58;font:12px/1.4 "Segoe UI","Microsoft YaHei",sans-serif;padding:6px 0}
-.surfGraph svg{width:100%;height:auto;display:block;max-height:138px}
-.surfGraph text{fill:#445956;font-size:12px}
-.bendTitle{margin-bottom:4px}
-.bendRow{display:grid;grid-template-columns:24px 1fr 69px;gap:5px;align-items:center;padding:3px 0}
-.bendRow b{font-weight:600}
-.bendRow span{background:#edf1f0;height:9px;position:relative;border-radius:4px}
-.bendRow span:before{content:'';position:absolute;left:50%;width:1px;height:15px;top:-3px;background:#839b96}
-.bendRow i{height:100%;position:absolute;border-radius:3px}
-.bendRow em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
-.bendEnds{margin:2px 74px 0 29px;display:flex;justify-content:space-between;font-size:11px}
-.surfaceFoot{padding:9px 4px 0}
-#noSurface{margin-top:10px;background:#edf3f1;border-radius:10px;padding:10px 13px;flex-wrap:wrap}
-#surfaceDemo{font-weight:600;color:#11695f;text-decoration:underline;text-underline-offset:3px}
-@media(min-width:761px){
-  .surfaceGrid article:only-child,.surfaceGrid article:has(+[hidden]),.surfaceGrid [hidden]+article{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;column-gap:20px;align-items:center}
-  .surfaceGrid article:has(+[hidden]) .surfaceArt,.surfaceGrid [hidden]+article .surfaceArt{grid-column:1;grid-row:2/6}
-  .surfaceGrid article:has(+[hidden]) .surfKey,.surfaceGrid [hidden]+article .surfKey{grid-column:1;grid-row:6}
-  .surfaceGrid article:has(+[hidden]) p,.surfaceGrid [hidden]+article p{grid-column:2;grid-row:4/7}
-  .surfaceGrid article:has(+[hidden]) .surfGraph,.surfaceGrid [hidden]+article .surfGraph{grid-column:2;grid-row:3}
-  .surfaceGrid article:has(+[hidden]) .surfStat,.surfaceGrid [hidden]+article .surfStat{grid-column:2;grid-row:2}
-  .surfaceGrid article:has(+[hidden]) .surfPicker,.surfaceGrid [hidden]+article .surfPicker{margin:0}
-  .surfaceGrid article:has(+[hidden]) canvas,.surfaceGrid [hidden]+article canvas{height:259px}
+/* A single live scene with a transparent, camera-synchronised annotation layer. */
+#surfaceInk,#summaryTools,.comparePanel{display:none}
+.comparing .comparePanel{display:block}
+.closeUp .stage{height:clamp(655px,76vh,820px);background:radial-gradient(ellipse at 50% 45%,#fff,#f5f9f8)}
+.closeUp .stage :is(.grid,.strength,.top,.scenario,.guidance,.shadow,#traces){display:none}
+.closeUp .stage :is(#scene,#markers,#surfaceInk){position:absolute;inset:0;width:100%;height:calc(100% - 60px);display:block}
+.closeUp #surfaceInk{pointer-events:none}
+.closeUp #markers.labeled .pin{display:block;max-width:none;min-height:0;opacity:0;padding:0;border:0}
+.closeUp #markers.labeled .pin:focus-visible{opacity:1;outline:2px solid var(--green);background:transparent;box-shadow:none}
+.closeUp #markers.labeled .pin>* {display:none}
+.closeUp #summaryTools{position:absolute;bottom:0;left:0;right:0;height:60px;padding:10px 15px;display:flex;align-items:center;gap:12px;background:#fff;border-top:1px solid var(--border);font-size:13px;color:var(--text)}
+#summaryTools button{border-radius:9px;background:#e7f4ef;color:var(--green);padding:8px 12px;font-size:13px;font-weight:600}
+#summaryTools #saveOverview{background:#10675e;color:white;margin-left:auto}
+#saveOverview svg{width:16px;height:16px}
+.closeUp .stage .views{display:flex;flex-direction:row;align-items:center;top:auto;bottom:9px;left:50%;right:auto;transform:translateX(-50%);height:42px;width:auto;gap:3px}
+.closeUp .views #wire,.closeUp .views #cut,.closeUp .views hr{display:none}
+.closeUp .views button{min-width:30px}
+@media(max-width:1160px){
+ .closeUp #summaryTools span{display:none}
+ .switchView button{padding:6px 8px}
 }
-@media(max-width:1120px){
-  .switchView button{font-size:13px;padding:6px 9px}
-  .surfaceGrid article{padding:12px}
-  .surfStat strong{font-size:16px}
-  .surfTitle h3{font-size:14px}
-  .surfKey{font-size:10px}
+@media(max-width:640px){
+ .closeUp .workspace .stage{height:610px}
+ .closeUp .stage .views{bottom:10px}
+ .closeUp .stage .views button{width:24px;min-width:24px}
+ .closeUp #summaryTools{padding:8px}
+ #summaryTools button{font-size:12px;padding:7px 6px}
+ #summaryTools i{display:none}
+ .switchView button{font-size:12px;white-space:nowrap}
 }
 @media(max-width:959px){
-  .closeUp .workspace #surfacePanel{grid-row:2}
-  .closeUp .workspace .stage{grid-row:4}
-  .closeUp .workspace .comparePanel{grid-row:5}
-  .closeUp .workspace .reference{grid-row:6}
-}
-@media(max-width:760px){
-  .surfaceGrid{grid-template-columns:minmax(0,1fr)}
-  .surfaceArt canvas{height:212px}
-  .surfStat strong{font-size:18px}
-  .switchView button{padding:6px 2px;font-size:12px;white-space:nowrap}
-  .switchView button:first-child{flex:1.35}
-  .surfaceGrid article{padding:15px}
-  #surfOrigin{font-size:11px}
+ .closeUp .workspace .stage{grid-row:2}
+ .closeUp .workspace .pairs{grid-row:3}
+ .closeUp .workspace .reference{grid-row:4}
 }
