@@ -20,6 +20,7 @@
 !docs/*.md
 !docs/preview.png
 !docs/overlay-demo.png
+!docs/surface.png
 !docs/directions.png
 !docs/center.png
 web/private*

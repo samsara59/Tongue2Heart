@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#f6f7f6">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Tongue2Heart · 舌象条件下的三维全心模型生成</title>
-<link rel="icon" href="./logo.svg"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./points.css">
+<link rel="icon" href="./logo.svg"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./points.css"><link rel="stylesheet" href="./surface.css">
 </head>
 <body>
 <header><div class="wrap bar">
@@ -14,19 +14,45 @@
   <a href="https://github.com/samsara59/Tongue2Heart" target="_blank" rel="noopener noreferrer"><i data-icon="git"></i>GitHub<i data-icon="arrow"></i></a></nav>
 </div></header>
 <main class="wrap">
-<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 05</div>
+<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 06</div>
 <h1>舌象与全心形态对照</h1>
-<p>叠加生成全心与 383 例 CT 的平均网格。点选齿痕或中央裂纹编号，查看响应最大的结构。无同人配对，不能据此诊断。</p></div>
+<p>逐个遮挡齿痕或中央裂纹，观察生成网格的局部凹凸和中部光滑度。无同人配对，不能据此判断真实心脏缺陷。</p></div>
 </div>
 <section class="selection" aria-label="本图方向优选">
   <div><h2 id="ranking">正在比较四个方向…</h2><p id="rankingNote">使用同一张舌照和零噪声输入评分。</p></div>
   <div class="switchView">
-    <button id="best" aria-pressed="true" disabled>本图优选</button>
+    <button id="surfaceTab" aria-pressed="true" disabled>凹凸与光滑度</button>
+    <button id="best" aria-pressed="false" disabled>优选全心</button>
     <button id="viewFour" aria-pressed="false" disabled>四组并排</button>
   </div>
 </section>
 <div class="workspace">
 <div class="mainViews">
+<section id="surfacePanel" aria-label="齿痕局部形变和裂纹中部光滑度">
+  <div class="surfHeader"><h2>局部放大对照</h2><span id="surfOrigin"></span></div>
+  <div class="surfaceGrid">
+    <article id="toothCard">
+      <div class="surfTitle"><span>T</span><h3>齿痕 · 外缘凹凸</h3></div>
+      <div class="surfPicker" id="toothChoices" aria-label="选择齿痕"></div>
+      <div class="surfStat" id="toothStat" aria-live="polite"></div>
+      <div class="surfaceArt"><canvas id="toothMap" width="648" height="564" aria-label="齿痕影响的结构及取样路径"></canvas></div>
+      <div class="surfKey" id="toothKey"></div>
+      <div class="surfGraph" id="profileGraph"></div>
+      <p id="toothNote"></p>
+    </article>
+    <article id="centerCard">
+      <div class="surfTitle"><span>C</span><h3>中央裂纹 · 中部光滑度</h3></div>
+      <div class="surfPicker" id="crackChoices" aria-label="选择裂纹段"></div>
+      <div class="surfStat" id="bendStat" aria-live="polite"></div>
+      <div class="surfaceArt"><canvas id="bendMap" width="648" height="564" aria-label="全心正面投影中部的表面转角变化"></canvas></div>
+      <div class="surfKey" id="bendKey"></div>
+      <div class="surfGraph" id="bendGraph"></div>
+      <p id="bendNote"></p>
+    </article>
+  </div>
+  <div id="noSurface" hidden><span></span><button id="surfaceDemo">看双标注手绘示意</button></div>
+  <p class="surfaceFoot">两图均比较保留与遮挡后的生成结果。颜色按各图最大变化单独定标。中部指平均网格正面投影的中央带，不等同于室间隔。</p>
+</section>
 <section class="comparePanel" aria-label="四种映射的全心对比">
   <div class="section-title"><h2>同图对照 <span id="seedTag"></span></h2>
     <button id="heatToggle" aria-pressed="false" disabled>显示与 A 的差异</button></div>
@@ -167,6 +193,9 @@
 <h3>舌象识别测试</h3>
 <div id="metrics">正在读取评估结果…</div>
 <p>AUROC 衡量区分有无标注的能力，AP 为平均精确率。分数未经概率校准。不同数据集中可能有同一人的不同照片，也未验证随手拍或非舌象输入。</p>
+<h3>局部放大图如何计算</h3>
+<p>左图显示单个齿痕响应峰值所在的结构，默认选取局部变化最向内的有效候选，若没有凹陷则选最大凸起。白线按网格连边在标记两侧各取至多四步。曲线横轴是沿平均网格的路径长度，纵轴是保留比遮挡多出的局部法向位移，纵向单独缩放。它描述位移变化，不能用作实际切口或缺损深度。</p>
+<p>右图仅比较正面投影中间一半内、相邻两个三角面完全落在中央带的共用边。按均值网格的边长加权，计算两侧面法线夹角的平均值，夹角越小，三角面连接越平缓。它也受曲率和网格密度影响，不能测量组织光洁度。颜色表示邻近边的平均角度差，浅灰区域不参与计算。合看同时遮挡全部已标记的中央裂纹局部，单段各自遮挡，结果不可相加。图中使用实际生成几何，独立于下方滑块和五倍放大。</p>
 <h3>如何区分内移、外移和局部凹凸</h3>
 <p>在平均网格上，用相邻三角面的面积加权外法线作为正向。外侧按各个结构的表面定义，旋转镜头不改变结果。「内外位移」表示沿法线的分量。「局部凹凸」先减去网格上恰好隔两条边的一圈顶点的平均位移，再投影到同一法线。正值表示相对周围更凸，负值表示相对周围更凹。边界、非流形边或法线不可靠的点显示未定。</p>
 <p>「比均值」用生成位置减去均值位置。「保留点」用保留该特征的生成位置减去遮挡该特征后的生成位置。这两个量可能方向相反。小于 0.0005 mm 的绝对值显示为约零。小数位仅反映计算结果，不代表成像精度。局部凹凸描述相对形变，无法判定真实结构缺损。</p>

@@ -1,3 +1,5 @@
+import {surfaceMetrics,centralVertices} from './surface-metrics.js';
+import {createSurfacePanel} from './surface-view.js';
 import {describePin} from './point-report.js';
 import {normalStudy} from './signed.js';
 import {meanLayer,drawLeaders} from './superpose.js';
@@ -81,6 +83,7 @@ function wholeHeart(buffer,chart){
       afterMaskPct:generatedMM2>1e-8?100*(maskedMM2/generatedMM2-1):null};
   }
   const study=normalStudy(mean,faces);
+  const metric=surfaceMetrics(mean,faces,centralVertices(idx,gates));
   function explain(result){
     const full=result.field??displacement(result.weights);
     result.radii=result.half?[radius(full),radius(displacement(result.half))]:null;
@@ -93,8 +96,9 @@ function wholeHeart(buffer,chart){
         map[j]=delta[p]**2+delta[p+1]**2+delta[p+2]**2;
         if(map[j]>peak){peak=map[j];vertex=j;}
       }
+      const curve=m.channel==='cracks'?metric.bends(full,delta):null;
       const zone=m.zone||('图'+(m.side<0?'左':'右')+(m.t<.33?'上':m.t<.67?'中':'下')+'缘');
-      const base={...m,zone,id:k+1,peakMM:Math.sqrt(peak),vertex};
+      const base={...m,zone,id:k+1,peakMM:Math.sqrt(peak),vertex,smoothness:curve?.summary,curve};
       if(peak<1e-10)return {...base,vertex:null,region:'无可测变化',peakMM:0};
       const stats=codes.map((code,i)=>({code,name:names[i],meanMM:0,vertices:0}));
       for(let j=0;j<n;j++){
@@ -105,11 +109,16 @@ function wholeHeart(buffer,chart){
       const group=labels[vertex];
       const ref=coordinates(mean,vertex),meanDelta=coordinates(full,vertex),change=coordinates(delta,vertex);
       const xyz=meanDelta.map((v,i)=>v+ref[i]);
-      return {...base,signed:study.measure(vertex,full,delta),effect:delta,region:names[group],code:codes[group],structures:stats,ref,xyz,
+      const signed=study.measure(vertex,full,delta);
+      const relief=m.channel==='marks'?study.map(delta,true):null;
+      const profile=relief?metric.profile(vertex,signed.outward,relief.values):undefined;
+      return {...base,signed,profile,relief,group:ranges[group],effect:delta,region:names[group],code:codes[group],structures:stats,ref,xyz,
         meanDelta,meanDistanceMM:Math.hypot(...meanDelta),delta:change,surface:surfaceChange(vertex,full,delta),
         afterMaskDelta:change.map(v=>-v),maskedXYZ:xyz.map((v,i)=>v-change[i]),map};
     });
-    return {probes,full};
+    const union=result.withoutCracks?metric.bends(full,displacement(result.weights.map((v,i)=>v-result.withoutCracks[i]))):null;
+    result.centralSmoothness=union?.summary||null;
+    return {probes,full,union};
   }
   return {n,mean,colors,mesh,explain,ranges,labels,displacement,study};
 }
@@ -210,6 +219,7 @@ export async function createViewer(canvas,select){
     }
     return {diffs,limit,peaks};
   }
+  const panel=createSurfacePanel({renderer:preview,scene:gallery,mesh:model,mean,select,region:i=>names[labels[i]]});
   const isolate=document.getElementById('structure');
   names.forEach((name,i)=>isolate.add(new Option(name,codes[i])));
   let group=-1;
@@ -354,7 +364,8 @@ export async function createViewer(canvas,select){
     mesh.material.transparent=cut;mesh.material.opacity=cut ? .29 : 1;
     mesh.material.depthWrite=!cut;
     render();
-    return state.probes.map(({map,effect,...a})=>a);
+    panel.update(state,active);
+    return state.probes.map(({map,effect,curve,relief,group,...a})=>a);
   }
   function focus(i){
     const a=state?.probes[i];

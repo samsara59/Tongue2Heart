@@ -34,13 +34,23 @@ const field=()=>data?.condition||exampleInput;
 let result=null,stamp='',serial=0,identifier=0;
 let choices,direction,bestIndex,comparison,showHeat=false,highlight=false,photoId=-1;
 const sampling=()=>seed?'采样 '+seed:'零噪声';
+const closeUp=()=>document.body.classList.contains('closeUp');
+document.body.classList.add('closeUp');
 const overview=enabled=>{
+  if(enabled)document.body.classList.remove('closeUp');
+  pressed('surfaceTab',closeUp());
   document.body.classList.toggle('comparing',enabled);
   pressed('viewFour',enabled);
-  pressed('best',!enabled&&bestIndex===direction&&!seed&&generated&&Number($('strength').value)===100);
+  pressed('best',!enabled&&!closeUp()&&bestIndex===direction&&!seed&&generated&&Number($('strength').value)===100);
 };
 $('viewFour').onclick=()=>overview(true);
+$('surfaceTab').onclick=()=>{
+  document.body.classList.add('closeUp');
+  overview(false);switchKind('joint');
+};
+$('surfaceDemo').onclick=()=>$('jointDemo').click();
 $('best').onclick=()=>{
+  document.body.classList.remove('closeUp');
   kind='joint';seed=0;highlight=false;stacked=true;amplify=false;direction=bestIndex;cut=false;active=-1;generated=true;showHeat=false;
   $('strength').value=100;$('structure').value='all';viewer.reset();overview(false);refresh();
 };
@@ -88,7 +98,7 @@ function rankImage(){
   const modes=['上下同向、左右同向','上下反向、左右同向','上下同向、左右反向','上下反向、左右反向'];
   $('ranking').dataset.summary='本图优选 '+winner.direction+' 组 · '+modes[bestIndex];
   $('rankingNote').textContent='零噪声几何误差 '+winner.rmse.toFixed(5)+'，次选 '+next.direction+' 组 '+next.rmse.toFixed(5)+'。只评估分区拟合，无法推断本人的心脏结构。';
-  $('best').disabled=$('viewFour').disabled=false;
+  $('best').disabled=$('viewFour').disabled=$('surfaceTab').disabled=false;
   for(const [i,card] of cards.entries()){
     card.querySelector('em').textContent=i===bestIndex?'本图优选':'';
     let score=card.querySelector('.fit');
@@ -147,6 +157,7 @@ $('heatToggle').onclick=()=>{
 };
 const cellName=id=>(Math.floor(id/6)+1)+'行'+(id%6+1)+'列';
 function switchKind(next){
+  if(next!=='joint')document.body.classList.remove('closeUp');
   kind=next;active=-1;adding=false;cut=false;message('');
   if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
   viewer?.reset();refresh();
@@ -157,7 +168,7 @@ function select(index){
   generated=true;$('strength').value=100;
   if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
   refresh().then(()=>{if(active===index)viewer?.focus(index);});
-  if(innerWidth<=959||document.body.classList.contains('comparing')){
+  if(!closeUp()&&(innerWidth<=959||document.body.classList.contains('comparing'))){
     document.querySelector(document.body.classList.contains('comparing')?'.comparePanel':'.stage').scrollIntoView({block:'nearest'});
   }
 }
@@ -277,6 +288,7 @@ async function refresh(){
     $('amplify').hidden=!superpose;
     $('amplify').textContent=amplify?'恢复实际比例':'放大位移 ×5';
     pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active,showReference,superpose,amplify,measure);
+    $('surfOrigin').textContent=(data?.publicExample?'公开舌照':data?'本地舌照':'手绘示意')+' · '+result.direction+' 组 · '+sampling();
     renderReference();
     const radii=result.radii;
     $('comparison').textContent=radii?'原始响应 '+radii[0].toFixed(2)+' mm · 减半后 '+radii[1].toFixed(2)+' mm · 差值 '+(radii[0]-radii[1]).toFixed(2)+' mm，方向未预设。':'保持其他输入不变，比较齿痕响应减半前后的全心尺度。';
@@ -288,7 +300,7 @@ refresh();
 createViewer($('scene'),select).then(async v=>{
   await report;
   viewer=v;
-  await publicPhoto();
+  if(location.hash!=='#demo')await publicPhoto();
   if(!result)await refresh();
   if(!result)throw Error('No generated output');
   $('loading').hidden=true;$('pick').disabled=false;
@@ -324,6 +336,8 @@ $('savePairs').onclick=()=>download(JSON.stringify({
   coordinateNote:'X right in front view, Y up, Z anterior, mm. meanDelta = generated - mean. afterMaskDelta = masked - generated. delta = -afterMaskDelta. Same peak vertex. Signed outward is positive. Feature = full minus masked. Local = subtract mean movement two edges away before normal projection. No display magnification.',
   source:data?.publicExample?'public example':data?'tongue image':'demo',scallopFullAndHalfRmsMM:result.radii,
   model:'OpenHeart-SSM, 24 cells x 32 components',seed,kind,direction:result.direction,
+  centralSmoothness:result.centralSmoothness,withoutCentralCracks:result.withoutCracks?Array.from(result.withoutCracks):null,
+  smoothnessNote:'Reference-edge-length weighted adjacent face angle in degrees, central support only. Change = kept minus masked. Negative means less bending. Joint uses the union of central candidate masks.',
   reference:result.reference,zeroNoiseChoice:choices[bestIndex].direction,
   zeroNoiseRMSE:Object.fromEntries(choices.map(c=>[c.direction,c.rmse])),
   differences:comparison.diffs,selectedPointPeaks:comparison.peaks,allWeights:Object.fromEntries(choices.map(c=>[c.direction,Array.from(c.weights)])),viewBlend:Number($('strength').value)/100,
@@ -406,10 +420,14 @@ function clear(){
   $('photo').width=0;message('');refresh();
 }
 $('clear').onclick=clear;
-$('jointDemo').onclick=()=>{clear();overview(false);};
+$('jointDemo').onclick=()=>{
+  document.body.classList.add('closeUp');overview(false);clear();
+  $('surfacePanel').scrollIntoView({block:'nearest'});
+};
 $('overlay').onclick=()=>{overlay=!overlay;adding=false;message('');paint($('photo'),data,overlay);refresh();};
 async function upload(file,publicExample=false){
   if(!file||!viewer)return;
+  document.body.classList.add('closeUp');overview(false);
   clear();const r=revision;
   message('正在本机提取特征并生成全心模型…');
   try{
