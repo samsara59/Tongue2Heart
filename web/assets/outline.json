@@ -1,0 +1,81 @@
+{
+  "val_dice": [
+    0.967738,
+    0.969111,
+    0.96839,
+    0.968067,
+    0.969261,
+    0.968359
+  ],
+  "selected_epoch": 5,
+  "count": 972,
+  "original": {
+    "overall": {
+      "n": 972,
+      "dice": 0.822793,
+      "invalid": 20
+    },
+    "sources": {
+      "SM-Tongue": {
+        "n": 191,
+        "dice": 0.966328,
+        "invalid": 0
+      },
+      "TonguExpert": {
+        "n": 598,
+        "dice": 0.798257,
+        "invalid": 19
+      },
+      "Tongueset3": {
+        "n": 107,
+        "dice": 0.805623,
+        "invalid": 0
+      },
+      "BioHit": {
+        "n": 31,
+        "dice": 0.475126,
+        "invalid": 0
+      },
+      "Tongue2021": {
+        "n": 45,
+        "dice": 0.819961,
+        "invalid": 1
+      }
+    }
+  },
+  "refined": {
+    "overall": {
+      "n": 972,
+      "dice": 0.967629,
+      "invalid": 1
+    },
+    "sources": {
+      "SM-Tongue": {
+        "n": 191,
+        "dice": 0.966968,
+        "invalid": 0
+      },
+      "TonguExpert": {
+        "n": 598,
+        "dice": 0.98245,
+        "invalid": 0
+      },
+      "Tongueset3": {
+        "n": 107,
+        "dice": 0.922058,
+        "invalid": 0
+      },
+      "BioHit": {
+        "n": 31,
+        "dice": 0.918145,
+        "invalid": 0
+      },
+      "Tongue2021": {
+        "n": 45,
+        "dice": 0.915927,
+        "invalid": 1
+      }
+    }
+  },
+  "sha256": "2c74977148e9dec58105fb32a804f7f50e92624410f324225e1c0132102344e0"
+}

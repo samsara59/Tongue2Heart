@@ -24,6 +24,23 @@
 .pair-actions{display:flex;justify-content:space-between;margin:11px 0;font-size:13px;color:var(--green)}
 #remove{color:#a53a2d}
 .note{font-size:12px;line-height:1.7}
+#kinds{display:flex;gap:3px;padding:4px;background:#edf3f1;border-radius:10px;margin:12px 0 4px}
+#kinds button{flex:1;padding:6px 2px;border-radius:7px;font-size:13px;white-space:nowrap}
+#kinds button[aria-pressed=true]{background:#fff;color:var(--green);box-shadow:0 1px 4px #163c3622;font-weight:650}
+#kinds button:last-child{flex:1.35}
+.probing #photo,.probing #sample svg{cursor:crosshair}
+#saveField{font-size:12px;text-decoration:underline;text-underline-offset:3px;color:var(--green);margin-top:5px}
+#generationMetrics{white-space:pre-line;border-radius:10px;padding:12px;background:#ecf6f3;font-size:14px;line-height:1.9}
+#detail{overflow-wrap:anywhere}
+#pairList button{font-size:13px}
+#pairList small{font-size:12px}
+@media(min-width:960px){
+  .stage{align-self:start;position:sticky;top:12px;height:clamp(555px,74vh,790px)}
+  aside section{padding:15px 20px}
+  #sample{width:144px;height:144px}
+  #pairList{max-height:164px}
+  #pairList button{padding:4px 7px}
+}
 .results{background:#fff;border-radius:18px;margin-top:18px;padding:20px 24px;border:1px solid var(--border);display:grid;grid-template-columns:repeat(4,1fr);gap:4px 4%}
 .results .section-title,.results p{grid-column:1/-1}
 .results .row{border:none;padding-bottom:6px}
@@ -39,3 +56,37 @@
   .results .row{border-bottom:1px solid #e9eeeb}
   .top{z-index:3}
 }
+.legend[hidden],#scale[hidden]{display:none}
+.legend span:last-child:before{background:#e6ae73}
+#scale{position:absolute;bottom:98px;left:26px;display:flex;align-items:center;gap:7px;background:#ffffffde;color:#405853;padding:6px 9px;border-radius:9px;font-size:12px}
+#scale i{height:8px;width:95px;border-radius:12px;background:linear-gradient(90deg,#36648c,#ffd354 65%,#d53e27)}
+#flip{font-weight:650;background:#e7f4ef;padding:6px 10px;border-radius:7px}
+#saveField:disabled{opacity:.48;cursor:default;text-decoration:none}
+#pairList small{font-size:12px}
+@media(max-width:640px){#scale{bottom:62px;left:50%;transform:translateX(-50%);white-space:nowrap}.legend{display:flex}.strength label{white-space:nowrap}}
+#markers .pin::after{content:"";position:absolute;pointer-events:none;left:50%;top:50%;height:2px;background:#164d48;transform-origin:left center;transform:rotate(var(--turn)) translateX(12px);width:var(--reach);box-shadow:0 0 1px #fff}
+#credit,#restore{font-size:12px;color:#48605c;text-align:center;margin:7px auto 0}
+#credit a,#restore{color:#176b5e;text-decoration:underline}
+#restore:not([hidden]){display:block}
+.scenario{position:absolute;left:20px;right:20px;bottom:78px;padding:10px 15px;border-radius:12px;background:#ffffffed;border:1px solid #dae6e2;display:flex;align-items:center;justify-content:space-between;gap:5px 15px;flex-wrap:wrap;font-size:13px}
+.scenario label{display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600}
+.scenario input{accent-color:#106657;width:16px;height:16px}
+.scenario small{color:#835811;background:#fff4da;padding:3px 6px;border-radius:5px}
+#comparison{font-size:12px;color:#49645e;font-variant-numeric:tabular-nums}
+#comparison span{margin-left:6px}#comparison .on{color:#036658;font-weight:bold;text-decoration:underline;text-underline-offset:4px}
+.legend,.guidance,#scale{bottom:143px}
+#scene,#markers{height:79%}
+@media(min-width:960px){.stage{height:clamp(650px,82vh,840px)}}
+@media(max-width:1160px){.legend,.guidance,#scale{bottom:164px}}
+@media(max-width:640px){
+  .stage{height:clamp(490px,122vw,560px)}
+  .scenario{bottom:63px;left:10px;right:10px;padding:9px 11px;justify-content:center;gap:6px}
+  #comparison{font-size:11px}
+  .legend,#scale{bottom:143px}
+  #scene,#markers{height:64%}
+  #photo{max-height:210px}
+}
+#preview #photoPins .pin{padding:0;color:white;border-radius:50%;background:#164d48;font-size:12px}
+#preview #photoPins .pin[aria-pressed=true],#preview #photoPins .pin:hover{background:#f5c259;color:#2b2111}
+#preview #photoPins .pin{width:22px;height:22px}
+#pairList{max-height:194px}

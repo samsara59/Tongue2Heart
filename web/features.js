@@ -1,4 +1,5 @@
 import {findMarks} from './landmarks.js';
+import {fromImage,createSession} from './generate.js';
 // Approximate topology of dark ridge candidates. No pixel-level fissure labels available.
 export function topology(input, n) {
   const pix=input.slice(), offsets=[-n,-n+1,1,n+1,n,n-1,-1,-n-1];
@@ -76,16 +77,14 @@ export function measure(rgb,logits,maps,aspect){
   const params={ratio:clip(ratio,.52,1.5),scallop:sigmoid(logits[1]),fissure:sigmoid(logits[0]),
     texture:clip(contrast/samples/22),branch:clip((graph.nodes+.35*graph.components)/12)*sigmoid(logits[0])};
   const bounds=[x0,y0,x1,y1];
-  return {params,graph,edge,ratio,bounds,marks:findMarks(maps,bounds,params.scallop)};
+  const mask56=Float32Array.from(maps.subarray(2*a),v=>v>0?1:0);
+  return {params,graph,edge,ratio,bounds,mask56,marks:findMarks(maps,bounds,params.scallop)};
 }
 
 let runtime;
 async function load(){
-  const ort=await import('./vendor/ort.wasm.min.mjs');
-  ort.env.wasm.numThreads=1;
-  ort.env.wasm.wasmPaths=new URL('./vendor/',import.meta.url).href;
-  const session=await ort.InferenceSession.create('./assets/tongue.onnx',{executionProviders:['wasm']});
-  return {ort,session};
+  const [base,refine]=await Promise.all([createSession('tongue'),createSession('outline')]);
+  return {...base,outline:refine.session};
 }
 export async function analyze(file){
   if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>16*1024**2)
@@ -107,14 +106,17 @@ export async function analyze(file){
   let result;
   try{
     runtime ||= load();
-    const {ort,session}=await runtime;
-    result=await session.run({image:new ort.Tensor('float32',floats,[1,3,224,224])});
+    const {ort,session,outline}=await runtime;
+    const input={image:new ort.Tensor('float32',floats,[1,3,224,224])};
+    result=await session.run(input);
+    const refined=await outline.run(input);
+    result.maps.data.set(refined.silhouette.data,2*56*56);
   }catch(e){
     runtime=null;img.close();console.error(e);
     throw Error('模型加载失败，请检查网络并使用新版浏览器重试。');
   }
   let data;
-  try{data=measure(rgb,result.logits.data,result.maps.data,aspect);}
+  try{data=measure(rgb,result.logits.data,result.maps.data,aspect);data.condition=fromImage(rgb,result.maps.data,data.mask56);}
   catch(e){img.close();throw e;}
   return {...data,img};
 }
