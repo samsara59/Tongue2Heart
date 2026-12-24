@@ -1,7 +1,7 @@
 // Browser equivalent of observations.py. Images and feature maps stay local.
 import { exampleMarks } from './landmarks.js';
 const N=56,W=28,A=W*W;
-let model,conditional;
+let model;
 let runtime;
 export async function createSession(name) {
   runtime ||= import('./vendor/ort.wasm.min.mjs').then(ort=>{
@@ -103,31 +103,27 @@ function sample(seed){
   return Float32Array.from({length:4},()=>Math.sqrt(-2*Math.log(uniform()))*Math.cos(2*Math.PI*uniform()));
 }
 
-export async function generate(input,marks,kind,seed,prior){
-  model ||= createSession('inverse');
-  conditional ||= createSession('condition');
-  const [{ort,session},size]=await Promise.all([model,conditional]);
-  const n=marks.length+1, maps=new Float32Array(n*4*A),noise=new Float32Array(n*4);
+export async function generate(input,marks,kind,seed,compare){
+  model ||= createSession('whole-flow');
+  const {ort,session}=await model;
+  const n=marks.length+1+Number(compare),maps=new Float32Array(n*4*A),noise=new Float32Array(n*4);
   maps.set(input.maps);
   const draw=sample(seed);
   for(let i=0;i<n;i++){
     noise.set(draw,4*i);
-    if(i)maps.set(input.ablate(marks[i-1],kind),i*4*A);
+    if(i>0&&i<=marks.length)maps.set(input.ablate(marks[i-1],kind),i*4*A);
+  }
+  if(compare){
+    const m=input.maps.slice();
+    for(let i=3*A;i<4*A;i++)m[i]*=.5;
+    maps.set(m,(n-1)*4*A);
   }
   const result=await session.run({maps:new ort.Tensor('float32',maps,[n,4,W,W]),
     noise:new ort.Tensor('float32',noise,[n,4])});
-  const score=new Float32Array(n);
-  for(let i=0;i<n;i++){
-    const values=maps.slice((4*i+3)*A,(4*i+4)*A).sort();
-    for(let k=A-40;k<A;k++)score[i]+=values[k]/40;
-  }
-  const comparison=await size.session.run({base:result.weights,
-    score:new ort.Tensor('float32',score,[n,1])});
-  const radii=Array.from(comparison.radius.data.slice(0,2));
-  const w=prior?comparison.adjusted.data:result.weights.data;
-  if(w.length!==20*n||!w.every(Number.isFinite))throw Error('生成参数异常。');
-  return {seed,radii,prior,score:score[0],weights:w.slice(0,20),variants:marks.map((m,i)=>({...m,
-    altered:w.slice(20*(i+1),20*(i+2))}))};
+  const w=result.weights.data,d=32;
+  if(w.length!==d*n||!w.every(Number.isFinite))throw Error('全心生成参数异常。');
+  return {seed,weights:w.slice(0,d),half:compare?w.slice(-d):null,
+    variants:marks.map((m,i)=>({...m,altered:w.slice(d*(i+1),d*(i+2))}))};
 }
 
 // Pick dispersed samples on the candidate skeleton, without inventing missing branches.

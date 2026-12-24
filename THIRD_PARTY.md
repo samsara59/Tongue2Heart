@@ -1,7 +1,8 @@
 # 数据、模型和第三方组件
 
 - 首屏演示照片 [Lingua Plicata.jpg](https://commons.wikimedia.org/wiki/File:Lingua_Plicata.jpg) 由 Evcimik 于 2011 年公开发布，[CC0](https://creativecommons.org/publicdomain/zero/1.0/)。保留原始文件，截图在页面中叠加候选点。照片没有配对的心脏影像。
-- 当前生成器使用 Steffen Schuler、Axel Loewe 的 [Biventricular statistical shape model of the human heart adapted for computer simulations](https://doi.org/10.5281/zenodo.4506463)，2021，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。基于 Bai 等的模型，取心室表面及前 20 个主成分，重新居中、旋转、量化、配色并生成新样本。原模型右心室壁厚固定。
+- 全心形状模型在 [OpenHeart-SSM](https://github.com/BraveDistribution/openheart-ssm) 的公开归档上重新拟合。感谢 Matej Gazda 和 Technical University of Košice，[MIT 许可](web/vendor/openheart-ssm.LICENSE.txt)。数据包 README 标明训练来源为 TotalSegmentator，外部验证来源为 CARE2026。所用归档为 chamber-derived repair 版本。仅发布联合主成分、聚合测试和网格拓扑，未分发单例 CT 网格、位移场或影像。
+- 旧版双心室实验使用 [Schuler 和 Loewe 的模型](https://zenodo.org/records/4506463)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。已从当前生成流程中移除。
 - 历史版心脏几何来自 Kristen Browne 和 Heidi Schlehlein，2024，[3D Reference Organ for Heart, Male v1.3](https://doi.org/10.48539/HBM564.WKNG.249)，HuBMAP Human Reference Atlas，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[原始 GLB](https://cdn.humanatlas.io/digital-objects/ref-organ/heart-male/v1.3/assets/3d-vh-m-heart.glb) 与 [HRA 发布清单](https://github.com/hubmapconsortium/hra-kg/tree/main/digital-objects/ref-organ/heart-male/v1.3/raw) 一致。旧版网页和截图使用重新居中、缩放、配色和形变的版本。OBJ 导出包含来源与许可。
 - 舌体掩膜来自 [Mark-CHAE / SM-Tongue Public Original512](https://huggingface.co/datasets/Mark-CHAE/SM-Tongue-Public-Original512)，[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)。训练使用图像与二值掩膜，未分发原图。网页提供由此微调的模型，限非商业研究演示。
 - 裂纹和齿痕框来自 Gao Longfei 等，[TMC-Tongue](https://doi.org/10.5061/dryad.1c59zw48r)，Dryad。按本地 COCO 类名核对类别 7 和 8。使用时请查阅数据发布页。训练数据未包含在仓库。

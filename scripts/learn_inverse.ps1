@@ -1,6 +1,6 @@
 param(
     [string]$Python = "python",
-    [ValidateRange(1, 10000)][int]$Epochs = 45,
+    [ValidateRange(1, 10000)][int]$Epochs = 55,
     [switch]$Rebuild,
     [switch]$WarmStart
 )
@@ -27,14 +27,13 @@ try {
     if ($Rebuild -or !(Test-Path "models/inverse/counts.json")) {
         Invoke-TrainingStep "src/observations.py"
     }
-    if (!(Test-Path "web/assets/ventricles.bin")) {
-        Invoke-TrainingStep "src/ventricles.py"
+    if ($Rebuild -or !(Test-Path "web/assets/whole-heart.bin") -or !(Test-Path "data/whole/scores.npy")) {
+        Invoke-TrainingStep "src/wholeheart.py"
     }
     $options = @("--epochs", "$Epochs")
     if ($WarmStart) { $options += "--resume" }
     Invoke-TrainingStep "src/inverse.py" $options
     Invoke-TrainingStep "src/audit.py"
-    Invoke-TrainingStep "src/condition.py"
 } finally {
     $env:PYTHONPATH = $oldPath
     Pop-Location

@@ -1,0 +1,85 @@
+{
+  "source": "https://github.com/BraveDistribution/openheart-ssm",
+  "archive_sha256": "814445e9ffa28457e98210d3c3a1d2b7117bc593311bca13f5bef2bae5bf1aa7",
+  "version": "archived chamber-derived repair",
+  "task": "CT-only projection. Uses all coordinates of each held-out mesh.",
+  "train": 383,
+  "external": 58,
+  "modes": 32,
+  "variance_fraction": 0.864367,
+  "overall": {
+    "vertices": 11571,
+    "faces": 23080,
+    "mean_only_mm": 5.9593,
+    "projection_mm": 2.4772
+  },
+  "structures": {
+    "LV": {
+      "vertices": 1502,
+      "faces": 3000,
+      "mean_only_mm": 5.8334,
+      "projection_mm": 2.0339
+    },
+    "MYO": {
+      "vertices": 2502,
+      "faces": 5000,
+      "mean_only_mm": 5.9317,
+      "projection_mm": 2.0595
+    },
+    "RV": {
+      "vertices": 2002,
+      "faces": 4000,
+      "mean_only_mm": 6.3189,
+      "projection_mm": 2.1259
+    },
+    "LA": {
+      "vertices": 1002,
+      "faces": 2000,
+      "mean_only_mm": 5.441,
+      "projection_mm": 2.3134
+    },
+    "RA": {
+      "vertices": 1002,
+      "faces": 2000,
+      "mean_only_mm": 6.1398,
+      "projection_mm": 2.3368
+    },
+    "AO": {
+      "vertices": 1202,
+      "faces": 2400,
+      "mean_only_mm": 6.2552,
+      "projection_mm": 3.2891
+    },
+    "PA": {
+      "vertices": 802,
+      "faces": 1596,
+      "mean_only_mm": 5.3009,
+      "projection_mm": 3.1078
+    },
+    "LAA": {
+      "vertices": 402,
+      "faces": 800,
+      "mean_only_mm": 5.1299,
+      "projection_mm": 3.0583
+    },
+    "PV": {
+      "vertices": 602,
+      "faces": 1200,
+      "mean_only_mm": 5.6464,
+      "projection_mm": 3.1125
+    },
+    "SVC": {
+      "vertices": 402,
+      "faces": 800,
+      "mean_only_mm": 7.2107,
+      "projection_mm": 3.7956
+    },
+    "IVC": {
+      "vertices": 151,
+      "faces": 284,
+      "mean_only_mm": 6.4098,
+      "projection_mm": 3.0826
+    }
+  },
+  "sha256": "61703ff5ec42263ea11218a3f8582a7f2a7360c3a425458164ac3968edca9134"
+}

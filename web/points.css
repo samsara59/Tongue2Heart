@@ -30,7 +30,7 @@
 #kinds button:last-child{flex:1.35}
 .probing #photo,.probing #sample svg{cursor:crosshair}
 #saveField{font-size:12px;text-decoration:underline;text-underline-offset:3px;color:var(--green);margin-top:5px}
-#generationMetrics{white-space:pre-line;border-radius:10px;padding:12px;background:#ecf6f3;font-size:14px;line-height:1.9}
+#heartMetrics,#generationMetrics{white-space:pre-line;border-radius:10px;padding:12px;background:#ecf6f3;font-size:14px;line-height:1.9}
 #detail{overflow-wrap:anywhere}
 #pairList button{font-size:13px}
 #pairList small{font-size:12px}
@@ -57,7 +57,8 @@
   .top{z-index:3}
 }
 .legend[hidden],#scale[hidden]{display:none}
-.legend span:last-child:before{background:#e6ae73}
+.legend span:nth-child(3):before{background:#f1937c}
+.legend span:last-child:before{background:#86a8ca}
 #scale{position:absolute;bottom:98px;left:26px;display:flex;align-items:center;gap:7px;background:#ffffffde;color:#405853;padding:6px 9px;border-radius:9px;font-size:12px}
 #scale i{height:8px;width:95px;border-radius:12px;background:linear-gradient(90deg,#36648c,#ffd354 65%,#d53e27)}
 #flip{font-weight:650;background:#e7f4ef;padding:6px 10px;border-radius:7px}
@@ -90,3 +91,15 @@
 #preview #photoPins .pin[aria-pressed=true],#preview #photoPins .pin:hover{background:#f5c259;color:#2b2111}
 #preview #photoPins .pin{width:22px;height:22px}
 #pairList{max-height:194px}
+#structure{border:1px solid #bad6cf;border-radius:7px;padding:5px 10px;background:#eff7f5;color:#0a6258;font:inherit;max-width:190px}
+.counts{color:#55716a;font-size:12px}
+.sensitivity{grid-column:1/-1;font-size:13px;border-top:1px solid #e6efec;margin-top:5px;padding:13px 0 1px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.sensitivity label{color:#105d53;font-weight:600;display:flex;align-items:center;gap:6px}
+.sensitivity input{width:16px;height:16px;accent-color:#106657}
+#regional{margin:10px 0 6px}
+#regional::before{content:'各结构平均位移 · 点选单独查看';font-size:12px;color:#55716a}
+#regional button{display:grid;grid-template-columns:64px 1fr 65px;align-items:center;gap:8px;font-size:12px;padding:4px 3px;width:100%;text-align:left}
+#regional button:hover{background:#eff7f5}
+#regional i{background:#42998a;height:5px;border-radius:4px}
+#regional span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:640px){.counts{display:none}.legend{font-size:10px;gap:6px}.legend span:before{margin-right:3px;width:7px;height:7px}}

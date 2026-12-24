@@ -12,20 +12,21 @@ import time
 import numpy as np
 import torch
 from torch import nn
-from ventricles import MODES, ASSETS
+from wholeheart import MODES, ASSETS, DATA
 
 ROOT = Path('models/inverse')
-DIM = 16
+PER_MAP = 7
+DIM = 4 * PER_MAP
 NOISE = MODES - DIM
 CAP = 2.5
 
 
 class Features(nn.Module):
-    """Four training-only principal scores per spatial channel."""
+    """Training-only principal scores per spatial channel."""
     def __init__(self):
         super().__init__()
         self.register_buffer('center',torch.zeros(4,784))
-        self.register_buffer('basis',torch.zeros(4,784,4))
+        self.register_buffer('basis',torch.zeros(4,784,PER_MAP))
 
     def fit(self,maps):
         x = maps.flatten(2)
@@ -33,7 +34,7 @@ class Features(nn.Module):
         for c in range(4):
             a = (x[:,c]-self.center[c]).double()
             values,vectors = torch.linalg.eigh((a.T@a)/(len(a)-1))
-            self.basis[c].copy_(vectors[:,-4:]/values[-4:].clamp_min(1e-10).sqrt())
+            self.basis[c].copy_(vectors[:,-PER_MAP:]/values[-PER_MAP:].clamp_min(1e-10).sqrt())
 
     def forward(self,maps):
         x = maps.flatten(2)-self.center
@@ -98,7 +99,7 @@ def from_disk(key):
 
 def load():
     net = Generator()
-    net.load_state_dict(torch.load(ROOT/'best.pt',map_location='cpu',weights_only=True))
+    net.load_state_dict(torch.load(ROOT/'whole.pt',map_location='cpu',weights_only=True))
     return net.eval()
 
 
@@ -106,11 +107,23 @@ def round6(t):
     return round(float(t),6)
 
 
+def distribution_loss(z,hearts):
+    """Sliced Wasserstein on real training CT coefficients, with no assigned pairs."""
+    directions = torch.nn.functional.normalize(torch.randn(MODES,32,device=z.device),dim=0)
+    directions = torch.cat((torch.eye(MODES,device=z.device),directions),1)
+    idx = torch.randint(len(hearts),(len(z),),device=z.device)
+    a = (CAP*torch.tanh(z/CAP))@directions
+    b = hearts[idx]@directions
+    return (a.sort(dim=0).values-b.sort(dim=0).values).square().mean()
+
+
 def train(args):
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
     start = time.perf_counter()
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    hearts = torch.from_numpy(np.load(DATA/'scores.npy')).to(device)
+    assert hearts.shape==(383,MODES)
     net = load() if args.resume else Generator()
     train_x,_ = from_disk('train')
     valid,_ = from_disk('val')
@@ -133,7 +146,9 @@ def train(args):
             obs = x[ids] + .01*torch.randn_like(x[ids])
             obs = torch.cat((obs,torch.randn(len(ids),NOISE,device=device)),1)
             opt.zero_grad(set_to_none=True)
-            loss = net.nll(obs).mean()
+            z,ld = net.transform(obs)
+            likelihood = (.5*z.square().sum(1)-ld).mean()/MODES
+            loss = likelihood+.5*distribution_loss(z,hearts)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(net.parameters(),5)
             opt.step()
@@ -145,11 +160,11 @@ def train(args):
             raise ValueError('Unstable likelihood')
         history.append(round6(score))
         if score < best:
-            torch.save(net.state_dict(),ROOT/'best.pt')
+            torch.save(net.state_dict(),ROOT/'whole.pt')
             selected,best = epoch,score
         if epoch%5==0 or epoch==1:
             print(epoch,'val NLL/dim',history[-1],round(time.perf_counter()-start,2),flush=True)
-    report = dict(seed=args.seed,resume=args.resume,selected_epoch=selected,validation_nll=history,
+    report = dict(heart_train=len(hearts),sliced_wasserstein_weight=.5,seed=args.seed,resume=args.resume,selected_epoch=selected,validation_nll=history,
                   seconds=round(time.perf_counter()-start,2),device=device,
                   parameters=sum(p.numel() for p in net.parameters()))
     (ROOT/'fit.json').write_text(json.dumps(report,indent=2))
@@ -168,7 +183,7 @@ def export():
     weights = net(test,noise)
     recovery = net.reverse(CAP*torch.atanh(weights/CAP))
     assert (inp-recovery).abs().max()<.002
-    path = ROOT/'inverse.onnx'
+    path = ROOT/'whole-flow.onnx'
     torch.onnx.export(net,(test[:1],noise[:1]),path,opset_version=17,
                       input_names=['maps','noise'],output_names=['weights'],
                       dynamic_axes={k:{0:'batch'} for k in ('maps','noise','weights')})
@@ -176,7 +191,7 @@ def export():
     out = ortnet.run(None,{'maps':test.numpy(),'noise':noise.numpy()})[0]
     np.testing.assert_allclose(out,weights.numpy(),atol=1e-4,rtol=1e-4)
     report = json.loads((ROOT/'fit.json').read_text())
-    report.update(task='Unpaired latent density fitting. No joint tongue-heart observations.',
+    report.update(task='Unpaired whole-heart fitting with CT coefficient distribution matching. No joint tongue-heart observations.',
                   dimensions=[DIM,NOISE,MODES],counts=json.loads((ROOT/'counts.json').read_text()),
                   sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                   test=dict(n=len(test),nll_per_dim=round6(net.nll(inp).mean()),

@@ -42,17 +42,22 @@ with sync_playwright() as pw:
             page.click('#savePairs')
         return json.loads(export.value.path().read_text(encoding='utf-8'))
     first=payload()
-    assert len(first['weights'])==20 and first['seed']==42
+    assert len(first['weights'])==32 and first['seed']==42
     assert all(p['peakMM']>0 and p['ref']!=p['xyz'] for p in first['pairs'])
     print('First',first['weights'][:5],[(p['region'],p['vertex'],p['peakMM']) for p in first['pairs']])
     assert first['source']=='public example'
     assert page.is_visible('#scale')
-    print('PUBLIC',first['kind'],first['epicardialRmsRadiusMM'],first['conditionEvidence'])
+    assert all(len(p['structures'])==11 for p in first['pairs'])
+    assert page.locator('#structure option').count()==12
+    assert not page.is_checked('#prior') and first['scallopFullAndHalfRmsMM'] is None
+    page.select_option('#structure','LA')
+    page.select_option('#structure','RA')
+    page.select_option('#structure','all')
     (work/'public.json').write_text(json.dumps(first,indent=2))
     page.click('#prior')
     neutral=payload()
-    assert not neutral['assumedOrdering'] and neutral['weights']!=first['weights']
-    assert neutral['epicardialRmsRadiusMM']==first['epicardialRmsRadiusMM']
+    assert len(neutral['scallopFullAndHalfRmsMM'])==2
+    assert neutral['weights']==first['weights']
     page.click('#prior')
     assert payload()['weights']==first['weights']
     page.screenshot(path=work/'heat.png',full_page=True)
@@ -69,7 +74,7 @@ with sync_playwright() as pw:
     with page.expect_download() as dense:
         page.click('#saveField')
     out=json.loads(dense.value.path().read_text(encoding='utf-8'))
-    assert len(out['distance'])==99953
+    assert len(out['distance'])==11571
     assert abs(max(out['distance'])-out['point']['peakMM'])<.0001
     assert payload()['weights']==second['weights']
     page.click('[data-kind="regions"]')
@@ -81,6 +86,7 @@ with sync_playwright() as pw:
         page.click('#'+k)
     assert 'AUROC' in page.inner_text('#metrics')
     assert '1505' in page.inner_text('#generationMetrics')
+    assert '383' in page.inner_text('#heartMetrics')
     page.keyboard.press('Escape')
     page.set_viewport_size(dict(width=390,height=844))
     page.click('#reset')
@@ -103,7 +109,7 @@ with sync_playwright() as pw:
             page.click('#reset')
             page.wait_for_timeout(300)
             actual=payload()
-            print('LOCAL',actual['epicardialRmsRadiusMM'],actual['conditionEvidence'],actual['pairs'][0])
+            print('LOCAL',[(p['zone'],p['region'],p['vertex'],round(p['peakMM'],3)) for p in actual['pairs']])
             (work/'tooth.json').write_text(json.dumps(actual,indent=2))
             page.screenshot(path=work/'tooth.png',full_page=True)
             page.locator('#pairList button').first.click()
@@ -119,9 +125,11 @@ with sync_playwright() as pw:
     with page.expect_download(timeout=30000) as download:
         page.click('#download')
     obj=download.value.path().read_text()
+    groups=[line[2:] for line in obj.splitlines() if line.startswith('o ')]
+    assert groups==['LV','MYO','RV','LA','RA','AO','PA','LAA','PV','SVC','IVC']
     if args.photo and 'positive' in args.photo.name:
         (work/'tooth.obj').write_text(obj,encoding='utf-8')
-    assert obj.count('\nv ')==99953 and obj.count('\nf ')==199902 and 'NaN' not in obj, (obj.count('\nv '),obj.count('\nf '))
+    assert obj.count('\nv ')==11571 and obj.count('\nf ')==23080 and 'NaN' not in obj, (obj.count('\nv '),obj.count('\nf '))
     if args.photo:
         page.click('#clear')
         assert page.locator('#preview').is_hidden()

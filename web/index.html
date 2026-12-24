@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f6">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Tongue2Heart · 舌象条件下的三维双心室生成</title>
+<title>Tongue2Heart · 舌象条件下的三维全心模型生成</title>
 <link rel="icon" href="./logo.svg"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./points.css">
 </head>
 <body>
@@ -14,9 +14,9 @@
   <a href="https://github.com/samsara59/Tongue2Heart" target="_blank" rel="noopener noreferrer"><i data-icon="git"></i>GitHub<i data-icon="arrow"></i></a></nav>
 </div></header>
 <main class="wrap">
-<div class="intro"><div><div class="eyebrow">INVERSE GENERATION <span>/</span> 02</div>
-<h1>从舌象生成三维双心室</h1>
-<p>用一张舌照生成多个三维样本，点选舌面区域查看形状变化。无配对研究演示，无法还原本人心脏或判断疾病。</p></div>
+<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 03</div>
+<h1>从舌象生成三维全心模型</h1>
+<p>一次生成四个心腔、心肌、左心耳和主要血管。点选舌面，查看各结构的变化。仅供无配对生成研究，无法还原本人心脏或诊断疾病。</p></div>
 </div>
 <div class="workspace">
 <section class="stage" aria-label="三维心脏交互视图">
@@ -26,7 +26,7 @@
   <div class="top"><div class="modes">
     <button id="ref" aria-pressed="false">人群均值</button><button id="mapped" aria-pressed="true">生成结果</button>
   </div><button id="download" class="outline" disabled><i data-icon="save"></i>导出 OBJ</button></div>
-  <div id="loading" role="status">正在加载双心室形状模型和可逆网络…</div>
+  <div id="loading" role="status">正在加载全心形状模型和可逆网络…</div>
   <div class="views">
     <button id="wire" title="切换线框" aria-label="切换线框" aria-pressed="false"><i data-icon="mesh"></i></button>
     <button id="cut" title="切换半透明视图" aria-label="切换半透明视图" aria-pressed="false"><i data-icon="layers"></i></button><hr>
@@ -34,12 +34,12 @@
     <button id="minus" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
     <button id="reset" title="复位视角" aria-label="复位视角"><i data-icon="reset"></i></button>
   </div>
-  <div class="legend"><span>左室侧</span><span>右室侧</span><span>心底</span></div>
+  <div class="legend"><span>左心室与心肌</span><span>右心室</span><span>左心房</span><span>右心房</span></div>
   <div id="scale" hidden>变化小 <i></i> 变化大</div>
   <div class="guidance"><i data-icon="move"></i>拖动旋转 · 滚轮或双指缩放</div>
   <section class="scenario">
-    <label><input type="checkbox" id="prior" checked>齿痕越明显，双心室越大 <small>条件假设</small></label>
-    <div id="comparison">计算样本大小…</div>
+    <label for="structure">查看结构 <select id="structure"><option value="all">全心 · 11 个结构</option></select></label>
+    <span class="counts">11,571 顶点 · 23,080 三角面</span>
   </section>
   <div class="strength"><label for="strength">均值到样本</label><input type="range" id="strength" min="0" max="100" value="100"><output id="amount" for="strength">100%</output></div>
 </section>
@@ -75,6 +75,7 @@
   <div id="detail" aria-live="polite"></div>
   <div class="pair-actions"><button id="flip">换一个样本</button><button id="remove" hidden>删除选中点</button><button id="savePairs">导出参数</button></div>
   <p class="note" id="note">点选编号，查看遮挡前后的顶点变化。</p>
+  <div id="regional" hidden></div>
   <button id="saveField" disabled>导出选中点的全网格响应</button>
 </section>
 </aside></div>
@@ -84,17 +85,23 @@
   <div class="row"><i data-icon="scallop"></i><div><b>边缘齿痕</b><small>图像识别分数</small></div><strong id="scallop">—</strong></div>
   <div class="row"><i data-icon="crack"></i><div><b>中部裂纹</b><small id="branch">图像识别分数</small></div><strong id="fissure">—</strong></div>
   <div class="row"><i data-icon="dots"></i><div><b>内部纹理</b><small>局部灰度对比度</small></div><strong id="texture">—</strong></div>
+  <div class="sensitivity">
+    <label><input type="checkbox" id="prior"> 检验齿痕大小假设</label>
+    <span id="comparison">保持其他输入不变，比较齿痕响应减半前后的全心尺度。</span>
+  </div>
   <p id="hint">当前使用手绘示意图和模拟特征。选择自己的照片后，模型将在本机提取舌面特征并重新生成。</p>
 </section>
-<footer><span>双心室形状模型来自 <a href="https://doi.org/10.5281/zenodo.4506463">Schuler &amp; Loewe, 2021</a>，经压缩、旋转、着色和采样 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span><span>研究演示 · 限非商业使用</span></footer>
+<footer><span>全心几何来自 <a href="https://github.com/BraveDistribution/openheart-ssm">OpenHeart-SSM</a>，重新拟合、旋转、量化及着色 · <a href="./vendor/openheart-ssm.LICENSE.txt">MIT</a></span><span>研究演示 · 限非商业使用</span></footer>
 </main>
 <dialog id="dialog">
 <form method="dialog"><button aria-label="关闭"><i data-icon="close"></i></button></form>
-<div class="eyebrow">METHODS / 02</div><h2>模型学到了什么？</h2>
-<p>模型从轮廓、局部纹理、裂纹和齿痕响应中提取 16 个特征，加入 4 个随机数，经可逆神经网络得到 20 个形状参数，再解码出 99,953 个顶点。换一个样本时保留舌象，改变随机数。</p>
-<h3>齿痕与大小的条件实验</h3>
-<p>两组共用同一张照片、同一组随机数。基础组使用全部四通道，条件组额外加入“齿痕响应更强时双心室更大”的排序要求。条件网络通过训练改变形状参数。方向来自假设，无法证明生理关系。</p>
-<p>大小用心外膜顶点到其中心的均方根距离表示。这里的毫米仅是合成网格单位，无法测量本人的心脏大小或心腔容积。条件依据齿痕响应图最高 40 格的均值，与下方整图识别分数不同。</p>
+<div class="eyebrow">METHODS / 03</div><h2>模型学到了什么？</h2>
+<p>模型用 383 例 CT 网格共同学习 11 个结构的变化。从舌体轮廓、纹理、裂纹和齿痕响应提取 28 个特征，加上 4 个随机数，预测 32 个形状参数。训练时比较两组样本的分布，没有患者级配对。</p>
+<h3>全心形状测试</h3>
+<div id="heartMetrics">正在读取全心结果…</div>
+<p>此项测试给模型完整的外部心脏网格，测量压缩再还原的误差。模型未单独生成瓣膜、冠状动脉或心动周期。</p>
+<h3>齿痕假设如何检验</h3>
+<p>基础模型没有任何“齿痕越明显心脏就越大”的约束。可选对照只将齿痕响应图减半，再用同一随机输入生成。全心尺度是 11 个结构所有顶点到其共同中心的均方根距离。结果可正可负，仅反映模型行为。</p>
 <h3>生成与逆变换测试</h3>
 <div id="generationMetrics">正在读取生成结果…</div>
 <p>位移反映模型对输入变化的反应。可逆误差衡量从基础组形状参数找回压缩特征与随机数的精度。两项指标都无法衡量本人心脏的重建误差。</p>
@@ -103,7 +110,7 @@
 <p>AUROC 衡量区分有无标注的能力，AP 为平均精确率。分数未经概率校准。不同数据集中可能有同一人的不同照片，也未验证随手拍或非舌象输入。</p>
 <h3>怎么看热图</h3>
 <p>点击齿痕或裂纹编号，分别清零该点附近的齿痕或裂纹特征。五区和自由选点会同时清零四种特征。保持随机数不变，两次完整生成结果的顶点距离决定热图颜色，红色表示本次变化最大。距离使用统计模型的毫米单位。</p>
-<p>标记可以重叠，点击列表可单独查看。虚线提示背向视角的点，内膜可通过半透明视图查看。滑块只影响网格显示和 OBJ 导出，数值与热图均按完整生成结果计算。两侧配色依内膜距离划分，仅供定位。</p>
+<p>标记可以重叠，点击列表可单独查看。虚线提示背向视角的点，内膜可通过半透明视图查看。滑块只影响网格显示和 OBJ 导出，数值与热图均按完整生成结果计算。下拉菜单能单独查看每个结构，OBJ 始终包含全部 11 个结构。</p>
 <p class="callout">训练时没有同一人的舌照与心脏影像。多个映射都可以满足训练目标，遮挡结果仅反映生成器行为，无法证明齿痕或其他舌象对应心脏缺陷。</p>
 <p>训练数据包含 TMC-Tongue、SM-Tongue、TonguExpert、Tongueset3、BioHit 和 Tongue2021。<a href="https://github.com/samsara59/Tongue2Heart/blob/main/THIRD_PARTY.md">数据来源与许可 ↗</a></p>
 </dialog>

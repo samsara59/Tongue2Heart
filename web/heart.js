@@ -1,25 +1,31 @@
 import * as T from './vendor/three.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
-const SCALE=1/65;
-function ventricles(buffer){
+const SCALE=1/92;
+const codes=['LV','MYO','RV','LA','RA','AO','PA','LAA','PV','SVC','IVC'];
+const names=['左心室','心肌','右心室','左心房','右心房','主动脉','肺动脉','左心耳','肺静脉','上腔静脉','下腔静脉'];
+const palette=[0xb9413b,0xda5c4d,0x4a75a5,0xf1937c,0x86a8ca,0xca453a,0x538fa3,0xe98160,0xed8869,0x5288ae,0x5288ae];
+function wholeHeart(buffer){
   let offset=0;
   function read(type,n){
     const a=new type(buffer,offset,n);
     offset+=a.byteLength;return a;
   }
   const [n,t,d,version]=read(Uint32Array,4);
-  if(n!==99953||t!==199902||d!==20||version!==1)throw Error('网格版本不匹配。');
+  if(n!==11571||t!==23080||d!==32||version!==3)throw Error('网格版本不匹配。');
   const mean=read(Float32Array,3*n),faces=read(Uint32Array,3*t);
   const scale=read(Float32Array,d),basis=read(Int16Array,3*n*d);
-  const labels=read(Uint8Array,n),mix=read(Uint8Array,n);
+  const labels=read(Uint8Array,n);
   if(offset!==buffer.byteLength)throw Error('形状模型不完整。');
   const colors=new Float32Array(3*n);
-  const lv=new T.Color(0xd75449),rv=new T.Color(0x496e99),c=new T.Color();
-  for(let i=0;i<n;i++){
-    c.copy(rv).lerp(lv,mix[i]/255);
-    if(labels[i]===1)c.set(0xe6ae73);
-    c.toArray(colors,3*i);
+  const swatches=palette.map(c=>new T.Color(c));
+  for(let i=0;i<n;i++)swatches[labels[i]].toArray(colors,3*i);
+  const ranges=codes.map(()=>({first:-1,count:0}));
+  for(let i=0;i<faces.length;i+=3){
+    const range=ranges[labels[faces[i]]];
+    if(range.first<0)range.first=i;
+    if(range.first+range.count!==i)throw Error('网格分组无序');
+    range.count+=3;
   }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.BufferAttribute(mean.slice(),3));
@@ -37,8 +43,16 @@ function ventricles(buffer){
     return out;
   }
   const coordinates=(a,i)=>Array.from(a.subarray(3*i,3*i+3));
+  function radius(delta){
+    const center=[0,0,0];
+    for(let j=0;j<mean.length;j++)center[j%3]+=(mean[j]+delta[j])/n;
+    let sq=0;
+    for(let j=0;j<mean.length;j++)sq+=(mean[j]+delta[j]-center[j%3])**2;
+    return Math.sqrt(sq/n);
+  }
   function explain(result){
     const full=displacement(result.weights);
+    result.radii=result.half?[radius(full),radius(displacement(result.half))]:null;
     const probes=result.variants.map(({altered,...m},k)=>{
       const delta=displacement(result.weights.map((x,i)=>x-altered[i]));
       let vertex=-1,peak=0;
@@ -51,14 +65,19 @@ function ventricles(buffer){
       const zone=m.zone||('图'+(m.side<0?'左':'右')+(m.t<.33?'上':m.t<.67?'中':'下')+'缘');
       const base={...m,zone,id:k+1,peakMM:Math.sqrt(peak),vertex};
       if(peak<1e-10)return {...base,vertex:null,region:'无可测变化',peakMM:0};
-      const name=['','心底','心外膜','左室内膜','右室内膜','心尖'][labels[vertex]];
-      const part=labels[vertex]===2?(mean[vertex*3+1]>16?'上部':mean[vertex*3+1]<-16?'下部':'中部'):'';
-      return {...base,region:name+part,ref:coordinates(mean,vertex),delta:coordinates(delta,vertex),
+      const stats=codes.map((code,i)=>({code,name:names[i],meanMM:0,vertices:0}));
+      for(let j=0;j<n;j++){
+        const r=stats[labels[j]];
+        r.vertices++;r.meanMM+=Math.sqrt(map[j]);
+      }
+      for(const r of stats)r.meanMM/=r.vertices;
+      const group=labels[vertex];
+      return {...base,region:names[group],code:codes[group],structures:stats,ref:coordinates(mean,vertex),delta:coordinates(delta,vertex),
         xyz:coordinates(full,vertex).map((v,i)=>v+mean[3*vertex+i]),map};
     });
     return {probes,full};
   }
-  return {n,mean,colors,mesh,explain};
+  return {n,mean,colors,mesh,explain,ranges,labels};
 }
 
 export async function createViewer(canvas,select){
@@ -72,10 +91,13 @@ export async function createViewer(canvas,select){
     const light=new T.DirectionalLight(col,intensity);
     light.position.set(x,y,z);scene.add(light);
   }
-  const response=await fetch('./assets/ventricles.bin');
-  if(!response.ok)throw Error('无法加载双心室模型。');
-  const {mesh,mean,colors,explain,n}=ventricles(await response.arrayBuffer());
+  const response=await fetch('./assets/whole-heart.bin');
+  if(!response.ok)throw Error('无法加载全心模型。');
+  const {mesh,mean,colors,explain,n,ranges,labels}=wholeHeart(await response.arrayBuffer());
   scene.add(mesh);
+  const isolate=document.getElementById('structure');
+  names.forEach((name,i)=>isolate.add(new Option(name,codes[i])));
+  let group=-1;
   let state,previous,active=-1,amount=1,heat=false;
   const layer=document.getElementById('markers');
   const pos=mesh.geometry.attributes.position;
@@ -86,7 +108,7 @@ export async function createViewer(canvas,select){
     const points=[],w=layer.clientWidth,h=layer.clientHeight;
     for(const [i,a] of state.probes.entries()){
       const pin=layer.children[i];
-      pin.hidden=a.vertex===null||!amount||(active>=0&&active!==i);
+      pin.hidden=a.vertex===null||(group>=0&&labels[a.vertex]!==group)||!amount||(active>=0&&active!==i);
       if(pin.hidden)continue;
       const v=world(a.vertex),pt=v.clone().project(camera);
       const u=(pt.x+1)*w/2,vv=(1-pt.y)*h/2;
@@ -115,9 +137,20 @@ export async function createViewer(canvas,select){
   }
   controls.addEventListener('change',render);
   const reset=()=>{
-    camera.position.set(.48,.65,1).normalize().multiplyScalar(4.32*Math.max(1,1.05/camera.aspect));
-    controls.target.set(0,0,0);controls.update();render();
+    group=codes.indexOf(isolate.value);
+    const range=ranges[group]||{first:0,count:mesh.geometry.index.count};
+    mesh.geometry.setDrawRange(range.first,range.count);
+    let center=new T.Vector3(0,.10,0),distance=4.65;
+    if(group>=0){
+      const box=new T.Box3();
+      for(let i=0;i<n;i++)if(labels[i]===group)box.expandByPoint(world(i));
+      center=box.getCenter(new T.Vector3());
+      distance=Math.max(2.1,box.getSize(new T.Vector3()).length()*1.9);
+    }
+    camera.position.set(.42,.34,1).normalize().multiplyScalar(distance*Math.max(1,1.05/camera.aspect)).add(center);
+    controls.target.copy(center);controls.update();render();
   };
+  isolate.onchange=reset;
   const resize=()=>{
     const {clientWidth:w,clientHeight:h}=canvas;
     if(!w||!h)return;
@@ -162,19 +195,22 @@ export async function createViewer(canvas,select){
   function focus(i){
     const a=state?.probes[i];
     if(!a||a.vertex===null)return;
+    if(group>=0&&labels[a.vertex]!==group){isolate.value='all';reset();}
     const v=world(a.vertex);
     controls.target.copy(v).multiplyScalar(.63);
     camera.position.copy(v).normalize().multiplyScalar(3.5).add(controls.target);
     controls.update();render();
   }
   function obj(){
-    const lines=['# Tongue2Heart - synthetic biventricular shape, centered mm, blend '+amount,
-      '# Schuler and Loewe, 2021, https://doi.org/10.5281/zenodo.4506463',
-      '# CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ - rotated, truncated and resampled',
-      'o ventricles'];
+    const lines=['# Tongue2Heart - synthetic whole heart, centered mm, blend '+amount,
+      '# OpenHeart-SSM | https://github.com/BraveDistribution/openheart-ssm | MIT',
+      '# Copyright (c) 2026 Matej Gazda, Technical University of Kosice'];
     const p=pos.array,f=mesh.geometry.index.array;
     for(let i=0;i<p.length;i+=3)lines.push('v '+p[i].toFixed(6)+' '+p[i+1].toFixed(6)+' '+p[i+2].toFixed(6));
-    for(let i=0;i<f.length;i+=3)lines.push('f '+(1+f[i])+' '+(1+f[i+1])+' '+(1+f[i+2]));
+    for(const [k,{first,count}] of ranges.entries()){
+      lines.push('o '+codes[k]);
+      for(let i=first;i<first+count;i+=3)lines.push('f '+(1+f[i])+' '+(1+f[i+1])+' '+(1+f[i+2]));
+    }
     return lines.join('\n');
   }
   return {reset,update,obj,focus,
