@@ -78,6 +78,19 @@ function drawPairs(){
     list.append(row);
   }
   const a=pairs[active];
+  const regional=$('regional');
+  regional.hidden=!a?.structures;
+  regional.replaceChildren();
+  if(a?.structures){
+    const top=Math.max(...a.structures.map(r=>r.meanMM),1e-8);
+    for(const r of a.structures.slice().sort((a,b)=>b.meanMM-a.meanMM)){
+      const row=document.createElement('button');
+      row.title='单独显示'+r.name+' · 全结构平均位移';
+      row.innerHTML='<span>'+r.name+'</span><i style="width:'+r.meanMM*100/top+'%"></i><span>'+r.meanMM.toFixed(2)+' mm</span>';
+      row.onclick=()=>{$('structure').value=r.code;$('structure').dispatchEvent(new Event('change'));};
+      regional.append(row);
+    }
+  }
   $('detail').textContent=!generated?'当前为人群均值，切换到生成结果查看响应。':a?.xyz?a.source+' '+a.id+' · 顶点 '+a.vertex+' · XYZ ('+a.xyz.map(v=>v.toFixed(1)).join(', ')+') mm':a?'所选区域变化太小，无法定位。':'选中编号查看响应热图和三维顶点';
 }
 const initialHint=$('hint').textContent;
@@ -109,9 +122,9 @@ async function refresh(){
         message('生成失败，请刷新后重试。',true);console.error(e);return;
       }
     }
-    const [a,b]=result.radii;
-    $('comparison').innerHTML='心外膜均方根半径 <span class="'+(!prior?'on':'')+'">基础 '+a.toFixed(2)+'</span> <span class="'+(prior?'on':'')+'">条件 '+b.toFixed(2)+' mm</span>';
     pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active);
+    const radii=result.radii;
+    $('comparison').textContent=radii?'原始响应 '+radii[0].toFixed(2)+' mm · 减半后 '+radii[1].toFixed(2)+' mm · 差值 '+(radii[0]-radii[1]).toFixed(2)+' mm，方向未预设。':'保持其他输入不变，比较齿痕响应减半前后的全心尺度。';
     $('download').disabled=false;
   }
   drawPairs();
@@ -139,7 +152,7 @@ $('mapped').onclick=()=>{if(!generated)$('strength').value=lastStrength;generate
 $('wire').onclick=()=>{wire=!wire;refresh();};
 $('cut').onclick=()=>{cut=!cut;refresh();};
 $('strength').oninput=refresh;
-$('reset').onclick=()=>{active=-1;cut=false;refresh();viewer?.reset();};
+$('reset').onclick=()=>{active=-1;cut=false;$('structure').value='all';refresh();viewer?.reset();};
 $('plus').onclick=()=>viewer?.zoom(.86);
 $('minus').onclick=()=>viewer?.zoom(1.16);
 function download(text,name){
@@ -148,11 +161,11 @@ function download(text,name){
   link.download=name;
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
 }
-$('download').onclick=()=>download(viewer.obj(),generated?'Tongue2Heart-'+seed+'.obj':'Biventricular-mean.obj');
+$('download').onclick=()=>download(viewer.obj(),generated?'Tongue2Heart-'+seed+'.obj':'WholeHeart-mean.obj');
 $('savePairs').onclick=()=>download(JSON.stringify({
-  note:'Synthetic biventricular generation. XYZ and peakMM compare full generated samples at 100%, independent of the view. No measured defects. Zero-based vertex ID.',
-  source:data?.publicExample?'public example':data?'tongue image':'demo',assumedOrdering:result.prior,
-  epicardialRmsRadiusMM:{base:result.radii[0],conditional:result.radii[1]},conditionEvidence:result.score,model:'10.5281/zenodo.4506463',seed,kind,viewBlend:Number($('strength').value)/100,
+  note:'Synthetic whole-heart generation. XYZ and peakMM compare full generated samples at 100%, independent of the view. No measured defects. Zero-based vertex ID.',
+  source:data?.publicExample?'public example':data?'tongue image':'demo',scallopFullAndHalfRmsMM:result.radii,
+  model:'OpenHeart-SSM, 32 components',seed,kind,viewBlend:Number($('strength').value)/100,
   weights:Array.from(result.weights),features:data?.params||example,pairs
 },null,2),'Tongue2Heart-generation.json');
 $('saveField').onclick=()=>{
@@ -208,7 +221,7 @@ function message(s,err=false){
 }
 function clear(){
   revision++;data?.img.close();data=null;$('file').value='';
-  active=-1;seed=42;identifier++;adding=false;overlay=true;viewer?.reset();cut=false;
+  active=-1;seed=42;$('structure').value='all';identifier++;adding=false;overlay=true;viewer?.reset();cut=false;
   kind='marks';probe=[];cracks=fissureSamples(null);
   $('photo').width=0;message('');refresh();
 }
@@ -217,7 +230,7 @@ $('overlay').onclick=()=>{overlay=!overlay;adding=false;message('');paint($('pho
 async function upload(file,publicExample=false){
   if(!file||!viewer)return;
   clear();const r=revision;
-  message('正在本机提取特征并生成双心室…');
+  message('正在本机提取特征并生成全心模型…');
   try{
     const next=await analyze(file);
     if(r!==revision){next.img.close();return;}
@@ -234,8 +247,9 @@ for(const type of ['dragover','dragleave','drop'])area.addEventListener(type,e=>
   e.preventDefault();$('pick').classList.toggle('over',type==='dragover');
   if(type==='drop')upload(e.dataTransfer.files[0]);
 });
-Promise.all(['evaluation','inverse','outline'].map(name=>fetch('./assets/'+name+'.json').then(r=>r.json())))
-  .then(([{metrics:m,counts:c},training,outline])=>{
+Promise.all(['evaluation','inverse','outline','whole-heart'].map(name=>fetch('./assets/'+name+'.json').then(r=>r.json())))
+  .then(([{metrics:m,counts:c},training,outline,heart])=>{
+    $('heartMetrics').textContent='训练 '+heart.train+' 例 · 外部测试 '+heart.external+' 例 · '+heart.modes+' 个联合主成分\n均值模型 '+heart.overall.mean_only_mm.toFixed(2)+' mm · 压缩还原 '+heart.overall.projection_mm.toFixed(2)+' mm';
     const g=training.test,r=outline.refined.overall;
     const count=split=>Object.values(training.counts[split]).reduce((a,b)=>a+b,0);
     $('generationMetrics').textContent='训练 '+count('train')+' · 验证 '+count('val')+' · 测试 '+g.n+' 张'
