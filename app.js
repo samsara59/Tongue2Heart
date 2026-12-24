@@ -1,6 +1,7 @@
 import { createViewer } from './heart.js';
 import { analyze,paint } from './features.js';
 import { exampleMarks } from './landmarks.js';
+import { demo,generate,fissureSamples } from './generate.js';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -24,27 +25,44 @@ for(const node of document.querySelectorAll('[data-icon]')){
   node.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'+(node.dataset.icon==='dots'?2.6:1.75)+'" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+icons[node.dataset.icon]+'"/></svg>';
 }
 const example={ratio:1.12,scallop:.61,fissure:.76,branch:.52,texture:.42};
-let viewer,data=null,simulated=true,wire=false,cut=false,overlay=true,revision=0;
-let active=-1,flipped=false,adding=false,pairs=[];
+let viewer,data=null,generated=true,wire=false,cut=false,overlay=true,revision=0;
+let active=-1,seed=42,adding=false,pairs=[];
+let kind='marks',exampleInput=demo(),probe=[],cracks=fissureSamples(null);
+const field=()=>data?.condition||exampleInput;
+let result=null,stamp='',serial=0,identifier=0;
+function switchKind(next){
+  kind=next;active=-1;adding=false;cut=false;message('');
+  if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
+  viewer?.reset();refresh();
+}
+for(const btn of document.querySelectorAll('#kinds button'))btn.onclick=()=>switchKind(btn.dataset.kind);
 function select(index){
   active=index;cut=false;adding=false;message('');
+  if(!generated||!Number($('strength').value)){generated=true;$('strength').value=100;}
   if(data&&!overlay){overlay=true;paint($('photo'),data,true);}
-  refresh();viewer?.focus(index);
+  refresh().then(()=>{if(active===index)viewer?.focus(index);});
   if(innerWidth<=959)document.querySelector('.stage').scrollIntoView({block:'nearest'});
 }
 function drawPairs(){
-  $('sample').hidden=!!data;
+  $('sample').hidden=!!data||!viewer;
+  $('credit').hidden=!data?.publicExample;
+  $('restore').hidden=!!data?.publicExample||!viewer;
   $('photoPins').hidden=!overlay;
   $('samplePins').replaceChildren();$('photoPins').replaceChildren();
-  $('origin').textContent=data?'规则假设':'手设示例';
-  $('remove').hidden=!data||active<0;
+  $('origin').textContent=(data?.publicExample?'公开舌照':data?'照片':'示意图')+' · '+'采样 '+seed;
+  $('remove').hidden=active<0||!(kind==='probe'||(kind==='marks'&&data));
   $('savePairs').disabled=!pairs.length;
+  $('saveField').disabled=!viewer||!generated||active<0||!pairs[active]?.peakMM;
+  $('add').hidden=kind!=='marks';
+  $('note').textContent='固定随机输入，遮去局部'+(kind==='marks'?'齿痕响应':kind==='cracks'?'裂纹响应':'四通道特征')+'后重新生成。数值为最大顶点变化，不代表缺陷。';
+  document.body.classList.toggle('probing',kind==='probe');
+  for(const btn of document.querySelectorAll('#kinds button'))btn.setAttribute('aria-pressed',String(kind===btn.dataset.kind));
   $('add').textContent=adding?'取消补标':'补标齿痕';
   $('photo').classList.toggle('adding',adding);
-  $('flip').textContent=flipped?'恢复左右':'左右互换';
+  $('flip').textContent='换一个样本';
   const list=$('pairList');
   list.replaceChildren();
-  if(!pairs.length)list.textContent=viewer?'未找到可靠候选，可点击「补标齿痕」自行指定。':'准备网格中…';
+  if(!pairs.length)list.textContent=!viewer?'准备网格中…':kind==='probe'?'直接点选上方舌面，比较生成前后的差异。':kind==='cracks'?'未提取到稳定的暗线候选。':'未找到可靠候选，可点击「补标齿痕」自行指定。';
   for(const [i,p] of pairs.entries()){
     const pin=document.createElement('button');
     pin.className='pin';pin.style.left=(100*p.u)+'%';pin.style.top=(100*p.v)+'%';
@@ -53,39 +71,71 @@ function drawPairs(){
     pin.onclick=()=>select(i);
     $(data?'photoPins':'samplePins').append(pin);
     const row=document.createElement('button');
-    row.innerHTML='<b>'+p.id+'</b><span>'+p.zone+' → '+p.region+'</span><small>'+p.depthPct.toFixed(1)+'%</small>';
+    const label=p.peakMM===0?'—':(p.peakMM<.005?'<0.01':p.peakMM.toFixed(2))+' mm';
+    row.innerHTML='<b>'+p.id+'</b><span>'+p.zone+' · '+p.region+'</span><small>'+label+'</small>';
     row.setAttribute('aria-pressed',String(active===i));
     row.onclick=()=>select(i);
     list.append(row);
   }
   const a=pairs[active];
-  $('detail').textContent=a?a.source+' '+a.id+' · 顶点 '+a.vertex+' · XYZ ('+a.xyz.map(v=>v.toFixed(3)).join(', ')+')':'点选编号查看局部模拟内凹和三维坐标';
+  $('detail').textContent=!generated?'当前为人群均值，切换到生成结果查看响应。':a?.xyz?a.source+' '+a.id+' · 顶点 '+a.vertex+' · XYZ ('+a.xyz.map(v=>v.toFixed(1)).join(', ')+') mm':a?'所选区域变化太小，无法定位。':'选中编号查看响应热图和三维顶点';
 }
 const initialHint=$('hint').textContent;
 const pressed=(id,val)=>$(id).setAttribute('aria-pressed',String(val));
-function refresh(){
+async function refresh(){
   const p=data?.params||example;
   for(const id of ['ratio','scallop','fissure','texture'])$(id).textContent=(id==='ratio'&&data?data.ratio:p[id]).toFixed(2);
   $('branch').textContent=data?'识别分数 · 候选分叉 '+data.graph.nodes+' 处':'图像识别分数';
   $('tag').textContent=data?'本机提取':'示例参数';
   document.body.classList.toggle('live',!!data);
   $('hint').textContent=data?'青色标示舌体轮廓，黄色为候选暗线。齿痕框只能粗定位，自动编号可能漏检或重复，请对照原图修正。':initialHint;
-  pressed('mapped',simulated);pressed('ref',!simulated);pressed('wire',wire);pressed('cut',cut);pressed('overlay',overlay);
-  $('amount').value=simulated ? $('strength').value+'%':'0%';
+  pressed('mapped',generated);pressed('ref',!generated);pressed('wire',wire);pressed('cut',cut);pressed('overlay',overlay);
+  $('amount').value=generated ? $('strength').value+'%':'0%';
   $('overlay').textContent=overlay?'隐藏标注':'显示标注';
-  $('strength').disabled=!simulated;
+  $('strength').disabled=!generated;
   $('pick').hidden=!!data;$('preview').hidden=!data;
-  const marks=(data?.marks||exampleMarks).map(m=>({...m,imageSide:m.side,side:flipped?-m.side:m.side}));
-  pairs=viewer?.update(p,simulated?Number($('strength').value)/100:0,wire,cut,marks,active)||[];
+  if(viewer){
+    const group=kind==='marks'?(data?.marks||exampleMarks):kind==='regions'?field().regions:kind==='cracks'?cracks:probe;
+    const prior=$('prior').checked;
+    const key=JSON.stringify([identifier,kind,group,seed,prior]);
+    const id=++serial;
+    if(stamp!==key){
+      $('download').disabled=$('savePairs').disabled=$('saveField').disabled=true;
+      try{
+        const output=await generate(field(),group,kind,seed,prior);
+        if(id!==serial)return;
+        stamp=key;result=output;
+      }catch(e){
+        message('生成失败，请刷新后重试。',true);console.error(e);return;
+      }
+    }
+    const [a,b]=result.radii;
+    $('comparison').innerHTML='心外膜均方根半径 <span class="'+(!prior?'on':'')+'">基础 '+a.toFixed(2)+'</span> <span class="'+(prior?'on':'')+'">条件 '+b.toFixed(2)+' mm</span>';
+    pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active);
+    $('download').disabled=false;
+  }
   drawPairs();
 }
 refresh();
-createViewer($('scene'),select).then(v=>{
-  viewer=v;refresh();$('loading').hidden=true;$('download').disabled=false;
-}).catch(e=>{console.error(e);$('loading').textContent='三维视图加载失败。请启用 WebGL 2 并刷新网页。';});
-let lastStrength=75;
-$('ref').onclick=()=>{if(simulated)lastStrength=$('strength').value;simulated=false;$('strength').value=0;refresh();};
-$('mapped').onclick=()=>{if(!simulated)$('strength').value=lastStrength;simulated=true;refresh();};
+createViewer($('scene'),select).then(async v=>{
+  viewer=v;
+  await publicPhoto();
+  if(!result)await refresh();
+  if(!result)throw Error('No generated output');
+  $('loading').hidden=true;$('pick').disabled=false;
+}).catch(e=>{console.error(e);$('loading').textContent='模型加载失败，请检查网络、WebGL 2 和 WebAssembly 支持后重试。';});
+async function publicPhoto(){
+  try{
+    const response=await fetch('./assets/example.jpg');
+    if(!response.ok)throw Error('无法读取示例舌照。');
+    await upload(new File([await response.blob()],'example.jpg',{type:'image/jpeg'}),true);
+  }catch(e){message(e.message,true);}
+}
+$('restore').onclick=publicPhoto;
+$('prior').onchange=()=>{generated=true;$('strength').value=100;refresh();};
+let lastStrength=100;
+$('ref').onclick=()=>{if(generated)lastStrength=$('strength').value;generated=false;$('strength').value=0;refresh();};
+$('mapped').onclick=()=>{if(!generated)$('strength').value=lastStrength;generated=true;refresh();};
 $('wire').onclick=()=>{wire=!wire;refresh();};
 $('cut').onclick=()=>{cut=!cut;refresh();};
 $('strength').oninput=refresh;
@@ -98,25 +148,44 @@ function download(text,name){
   link.download=name;
   link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
 }
-$('download').onclick=()=>download(viewer.obj(),simulated?'Tongue2Heart-simulation.obj':'HuBMAP-reference.obj');
+$('download').onclick=()=>download(viewer.obj(),generated?'Tongue2Heart-'+seed+'.obj':'Biventricular-mean.obj');
 $('savePairs').onclick=()=>download(JSON.stringify({
-  note:'Simulated correspondence only. No measured heart defects. XYZ in centered display units, vertex index is zero-based within the named part.',
-  atlas:'10.48539/HBM564.WKNG.249',flipped,strength:Number($('strength').value)/100,
-  source:data?'tongue image':'demo',features:data?.params||example,pairs
-},null,2),'Tongue2Heart-simulated-pairs.json');
-$('flip').onclick=()=>{flipped=!flipped;refresh();if(active>=0)viewer?.focus(active);};
+  note:'Synthetic biventricular generation. XYZ and peakMM compare full generated samples at 100%, independent of the view. No measured defects. Zero-based vertex ID.',
+  source:data?.publicExample?'public example':data?'tongue image':'demo',assumedOrdering:result.prior,
+  epicardialRmsRadiusMM:{base:result.radii[0],conditional:result.radii[1]},conditionEvidence:result.score,model:'10.5281/zenodo.4506463',seed,kind,viewBlend:Number($('strength').value)/100,
+  weights:Array.from(result.weights),features:data?.params||example,pairs
+},null,2),'Tongue2Heart-generation.json');
+$('saveField').onclick=()=>{
+  const map=viewer.heatmap();if(!map)return;
+  download(JSON.stringify({seed,kind,point:pairs[active],unit:'mm',description:'Per-vertex change after feature ablation at full generation strength',
+    distance:Array.from(map,v=>Number(v.toFixed(5)))}),'Tongue2Heart-response.json');
+};
+$('flip').onclick=()=>{
+  seed++;active=-1;
+  generated=true;$('strength').value=100;viewer?.reset();refresh();
+};
 $('remove').onclick=()=>{
-  if(active<0||!data)return;
-  data.marks.splice(active,1);active=-1;viewer?.reset();refresh();
+  if(active<0)return;
+  if(kind==='probe')probe.splice(active,1);
+  else if(data&&kind==='marks')data.marks.splice(active,1);
+  active=-1;viewer?.reset();refresh();
 };
 $('add').onclick=()=>{
   adding=!adding;overlay=true;paint($('photo'),data,true);
   message(adding?'点选照片中的一个齿痕位置。':'');refresh();
 };
-$('photo').onclick=e=>{
-  if(!data||!adding)return;
-  const rect=$('photo').getBoundingClientRect();
+function locate(e){
+  if(!viewer||(!adding&&kind!=='probe'))return;
+  const rect=e.currentTarget.getBoundingClientRect();
   const u=(e.clientX-rect.left)/rect.width,v=(e.clientY-rect.top)/rect.height;
+  const cell=field().nearest(u,v);
+  if(Math.hypot(cell.u-u,cell.v-v)>.055)return message('请在舌体轮廓内选点。',true);
+  if(kind==='probe'){
+    if(probe.length>=12)return message('最多显示 12 个点，请先删除不需要的标记。',true);
+    probe.push({u:cell.u,v:cell.v,zone:'取样点',source:'自由取样',probe:true});
+    select(probe.length-1);return;
+  }
+  if(!data)return;
   const [x0,y0,x1,y1]=data.bounds;
   const side=56*u<(x0+x1+1)/2?-1:1;
   const t=Math.min(1,Math.max(0,(56*v-y0)/(y1-y0+1)));
@@ -125,7 +194,9 @@ $('photo').onclick=e=>{
     return message('同侧已有相近点，请选择另一处。',true);
   data.marks.push({u,v,t,side,weight:.6,source:'手动'});
   select(data.marks.length-1);
-};
+}
+$('photo').onclick=locate;
+document.querySelector('#sample svg').onclick=locate;
 $('about').onclick=()=>$('dialog').showModal();
 $('dialog').onclick=e=>{if(e.target===$('dialog')){
   const {left,right,top,bottom}=e.target.getBoundingClientRect();
@@ -137,21 +208,24 @@ function message(s,err=false){
 }
 function clear(){
   revision++;data?.img.close();data=null;$('file').value='';
-  active=-1;flipped=false;adding=false;overlay=true;viewer?.reset();cut=false;
+  active=-1;seed=42;identifier++;adding=false;overlay=true;viewer?.reset();cut=false;
+  kind='marks';probe=[];cracks=fissureSamples(null);
   $('photo').width=0;message('');refresh();
 }
 $('clear').onclick=clear;
 $('overlay').onclick=()=>{overlay=!overlay;adding=false;message('');paint($('photo'),data,overlay);refresh();};
-async function upload(file){
-  if(!file)return;
+async function upload(file,publicExample=false){
+  if(!file||!viewer)return;
   clear();const r=revision;
-  message('正在本机分析，首次加载需要下载模型…');
+  message('正在本机提取特征并生成双心室…');
   try{
     const next=await analyze(file);
     if(r!==revision){next.img.close();return;}
-    if(!simulated)$('strength').value=lastStrength;
-    data=next;simulated=true;overlay=true;
-    paint($('photo'),data,overlay);refresh();message('');
+    if(!generated)$('strength').value=lastStrength;
+    identifier++;data=next;data.publicExample=publicExample;generated=true;overlay=true;
+    active=-1;probe=[];cracks=fissureSamples(data);
+    kind=data.marks.length?'marks':cracks.length?'cracks':'regions';
+    paint($('photo'),data,overlay);message('');$('strength').value=100;await refresh();
   }catch(e){if(r===revision)message(e.message,true);}
 }
 $('file').onchange=e=>upload(e.target.files[0]);
@@ -160,6 +234,13 @@ for(const type of ['dragover','dragleave','drop'])area.addEventListener(type,e=>
   e.preventDefault();$('pick').classList.toggle('over',type==='dragover');
   if(type==='drop')upload(e.dataTransfer.files[0]);
 });
-fetch('./assets/evaluation.json').then(r=>r.json()).then(({metrics:m,counts:c})=>{
-  $('metrics').textContent='裂纹 AUROC '+m.auc[0].toFixed(3)+'  ·  AP '+m.ap[0].toFixed(3)+'\n齿痕 AUROC '+m.auc[1].toFixed(3)+'  ·  AP '+m.ap[1].toFixed(3)+'\n舌体分割 Dice '+m.dice.toFixed(3)+'\nTMC-Tongue '+c.tmc+' 张 · SM-Tongue '+c.sm+' 张';
-}).catch(()=>{$('metrics').textContent='无法读取测试报告，请查阅 GitHub。';});
+Promise.all(['evaluation','inverse','outline'].map(name=>fetch('./assets/'+name+'.json').then(r=>r.json())))
+  .then(([{metrics:m,counts:c},training,outline])=>{
+    const g=training.test,r=outline.refined.overall;
+    const count=split=>Object.values(training.counts[split]).reduce((a,b)=>a+b,0);
+    $('generationMetrics').textContent='训练 '+count('train')+' · 验证 '+count('val')+' · 测试 '+g.n+' 张'
+      +'\n同一采样下换图，顶点平均移动 '+g.image_change_mm.toFixed(2)+' mm'
+      +'\n同一照片换采样，顶点平均移动 '+g.noise_change_mm.toFixed(2)+' mm'
+      +'\n形状系数反推特征的平均绝对误差 '+g.latent_cycle_mae.toExponential(2);
+    $('metrics').textContent='TMC-Tongue '+c.tmc+' 张\n裂纹 AUROC '+m.auc[0].toFixed(3)+'  ·  AP '+m.ap[0].toFixed(3)+'\n齿痕 AUROC '+m.auc[1].toFixed(3)+'  ·  AP '+m.ap[1].toFixed(3)+'\n五套掩膜测试集 '+r.n+' 张 · 分割 Dice '+r.dice.toFixed(3);
+  }).catch(()=>{$('generationMetrics').textContent=$('metrics').textContent='无法读取测试报告，请查阅 GitHub。';});

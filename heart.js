@@ -1,33 +1,64 @@
 import * as T from './vendor/three.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { anchorMarks,indent } from './landmarks.js';
 
-// Reader for the specific unpacked HRA v1.3 GLB. All vertices share atlas coordinates.
-function parts(buffer) {
-  const view = new DataView(buffer);
-  const bytes = view.getUint32(12,true);
-  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,bytes)));
-  function read(id) {
-    const a = meta.accessors[id], v = meta.bufferViews[a.bufferView];
-    const C = a.componentType === 5123 ? Uint16Array : Float32Array;
-    return new C(buffer,28+bytes+(v.byteOffset||0)+(a.byteOffset||0),a.count*(a.type==='VEC3'?3:1)).slice();
+const SCALE=1/65;
+function ventricles(buffer){
+  let offset=0;
+  function read(type,n){
+    const a=new type(buffer,offset,n);
+    offset+=a.byteLength;return a;
   }
-  return meta.nodes.filter(n => n.mesh !== undefined).map(n => {
-    const prim = meta.meshes[n.mesh].primitives[0];
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(read(prim.attributes.POSITION),3));
-    g.setIndex(new T.BufferAttribute(read(prim.indices),1));
-    g.translate(-0.01872734, -0.47708879, -0.0375809);
-    g.scale(14,14,14);
-    const name = n.name.slice(5);
-    const color = ({left_cardiac_atrium:0xe99279, right_cardiac_atrium:0x7598bd,
-      heart_left_ventricle:0xd75449,heart_right_ventricle:0x496e99,interventricular_septum:0xf5be89})[name]
-      || (name.includes('valve') ? 0xffe7b4 : 0xbf635c);
-    const obj = new T.Mesh(g,new T.MeshStandardMaterial({color,side:T.DoubleSide,roughness:0.39}));
-    obj.name=name;
-    obj.userData.base=g.attributes.position.array.slice();
-    return obj;
-  });
+  const [n,t,d,version]=read(Uint32Array,4);
+  if(n!==99953||t!==199902||d!==20||version!==1)throw Error('网格版本不匹配。');
+  const mean=read(Float32Array,3*n),faces=read(Uint32Array,3*t);
+  const scale=read(Float32Array,d),basis=read(Int16Array,3*n*d);
+  const labels=read(Uint8Array,n),mix=read(Uint8Array,n);
+  if(offset!==buffer.byteLength)throw Error('形状模型不完整。');
+  const colors=new Float32Array(3*n);
+  const lv=new T.Color(0xd75449),rv=new T.Color(0x496e99),c=new T.Color();
+  for(let i=0;i<n;i++){
+    c.copy(rv).lerp(lv,mix[i]/255);
+    if(labels[i]===1)c.set(0xe6ae73);
+    c.toArray(colors,3*i);
+  }
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.BufferAttribute(mean.slice(),3));
+  g.setAttribute('color',new T.BufferAttribute(colors.slice(),3));
+  g.setIndex(new T.BufferAttribute(faces,1));
+  const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.46}));
+  mesh.scale.setScalar(SCALE);
+  function displacement(weights){
+    const a=scale.map((v,i)=>v*weights[i]),out=new Float32Array(3*n);
+    for(let i=0,j=0;i<out.length;i++){
+      let sum=0;
+      for(let k=0;k<d;k++)sum+=a[k]*basis[j++];
+      out[i]=sum;
+    }
+    return out;
+  }
+  const coordinates=(a,i)=>Array.from(a.subarray(3*i,3*i+3));
+  function explain(result){
+    const full=displacement(result.weights);
+    const probes=result.variants.map(({altered,...m},k)=>{
+      const delta=displacement(result.weights.map((x,i)=>x-altered[i]));
+      let vertex=-1,peak=0;
+      const map=new Float32Array(n);
+      for(let j=0;j<n;j++){
+        const p=j*3;
+        map[j]=delta[p]**2+delta[p+1]**2+delta[p+2]**2;
+        if(map[j]>peak){peak=map[j];vertex=j;}
+      }
+      const zone=m.zone||('图'+(m.side<0?'左':'右')+(m.t<.33?'上':m.t<.67?'中':'下')+'缘');
+      const base={...m,zone,id:k+1,peakMM:Math.sqrt(peak),vertex};
+      if(peak<1e-10)return {...base,vertex:null,region:'无可测变化',peakMM:0};
+      const name=['','心底','心外膜','左室内膜','右室内膜','心尖'][labels[vertex]];
+      const part=labels[vertex]===2?(mean[vertex*3+1]>16?'上部':mean[vertex*3+1]<-16?'下部':'中部'):'';
+      return {...base,region:name+part,ref:coordinates(mean,vertex),delta:coordinates(delta,vertex),
+        xyz:coordinates(full,vertex).map((v,i)=>v+mean[3*vertex+i]),map};
+    });
+    return {probes,full};
+  }
+  return {n,mean,colors,mesh,explain};
 }
 
 export async function createViewer(canvas,select){
@@ -41,28 +72,51 @@ export async function createViewer(canvas,select){
     const light=new T.DirectionalLight(col,intensity);
     light.position.set(x,y,z);scene.add(light);
   }
-  const response=await fetch('./assets/heart.glb');
-  if(!response.ok)throw Error('无法加载心脏模板');
-  const meshes=parts(await response.arrayBuffer());
-  scene.add(...meshes);
-  let anchors=[],active=-1,stamp='';
+  const response=await fetch('./assets/ventricles.bin');
+  if(!response.ok)throw Error('无法加载双心室模型。');
+  const {mesh,mean,colors,explain,n}=ventricles(await response.arrayBuffer());
+  scene.add(mesh);
+  let state,previous,active=-1,amount=1,heat=false;
   const layer=document.getElementById('markers');
+  const pos=mesh.geometry.attributes.position;
+  const world=i=>new T.Vector3().fromBufferAttribute(pos,i).multiplyScalar(SCALE);
   function render(){
     renderer.render(scene,camera);
-    for(const [i,a] of anchors.entries()){
-      const pt=new T.Vector3(...a.xyz).project(camera);
+    if(!state)return;
+    const points=[],w=layer.clientWidth,h=layer.clientHeight;
+    for(const [i,a] of state.probes.entries()){
       const pin=layer.children[i];
-      pin.style.left=(pt.x+1)*50+'%';pin.style.top=(1-pt.y)*50+'%';
-      pin.hidden=Math.abs(pt.x)>.97||Math.abs(pt.y)>.97||!meshes.find(m=>m.name===a.name).visible;
-      pin.classList.toggle('rear',new T.Vector3(...a.dir).dot(camera.position)<0);
+      pin.hidden=a.vertex===null||!amount||(active>=0&&active!==i);
+      if(pin.hidden)continue;
+      const v=world(a.vertex),pt=v.clone().project(camera);
+      const u=(pt.x+1)*w/2,vv=(1-pt.y)*h/2;
+      points.push({pin,x:u,y:vv,u,v:vv});
+      pin.hidden=Math.abs(pt.x)>.97||Math.abs(pt.y)>.97;
+      pin.classList.toggle('rear',v.dot(camera.position)<0);
       pin.setAttribute('aria-pressed',String(active===i));
+    }
+    // Separate labels in screen space only. Leaders end on exact peak vertices.
+    const gap=w<480?29:37;
+    for(let step=0;step<20;step++)for(const [i,a] of points.entries()){
+      for(const b of points.slice(i+1)){
+        const dx=b.x-a.x,dy=b.y-a.y;
+        const d=Math.hypot(dx,dy);
+        if(d>=gap)continue;
+        const k=(gap-d)*.5,tx=d?dx/d:1,ty=d?dy/d:0;
+        a.x-=tx*k;a.y-=ty*k;b.x+=tx*k;b.y+=ty*k;
+      }
+    }
+    for(const {pin,x,y,u,v} of points){
+      pin.style.left=x+'px';pin.style.top=y+'px';
+      const angle=Math.atan2(v-y,u-x),len=Math.hypot(v-y,u-x);
+      pin.style.setProperty('--reach',Math.max(0,len-gap*.34)+'px');
+      pin.style.setProperty('--turn',angle+'rad');
     }
   }
   controls.addEventListener('change',render);
   const reset=()=>{
-    camera.position.set(2.6,4,1).normalize().multiplyScalar(4.84*Math.max(1,1.05/camera.aspect));
-    controls.target.set(0,-.02,0);
-    controls.update();render();
+    camera.position.set(.48,.65,1).normalize().multiplyScalar(4.32*Math.max(1,1.05/camera.aspect));
+    controls.target.set(0,0,0);controls.update();render();
   };
   const resize=()=>{
     const {clientWidth:w,clientHeight:h}=canvas;
@@ -70,73 +124,64 @@ export async function createViewer(canvas,select){
     renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();render();
   };
   new ResizeObserver(resize).observe(canvas);resize();reset();
-  function update(params,strength,wire,cut,marks,index){
-    const {ratio,fissure,branch,texture}=params;
-    active=index;
-    if(stamp!==JSON.stringify(marks)){
-      stamp=JSON.stringify(marks);
-      anchors=anchorMarks(marks,meshes);
-      layer.replaceChildren(...anchors.map((a,i)=>{
-        const pin=document.createElement('button');
-        pin.className='pin';pin.textContent=a.id;pin.title=a.zone+' → '+a.region+'（假设）';
-        pin.onclick=()=>select(i);
-        return pin;
+  function update(result,strength,wire,cut,index){
+    active=index;amount=strength;
+    if(previous!==result){
+      previous=result;
+      state=explain(result);
+      layer.replaceChildren(...state.probes.map((a,i)=>{
+        const b=document.createElement('button');
+        b.className='pin';b.textContent=a.id;b.title=a.zone+' · '+a.region;
+        b.onclick=()=>select(i);return b;
       }));
     }
-    const shift=[0,0,0];
-    const squeeze=(ratio-.9)*.33, tilt=(texture-.45)*.26;
-    for(const mesh of meshes){
-      const pos=mesh.geometry.attributes.position, base=mesh.userData.base;
-      for(let i=0;i<base.length;i+=3){
-        const x=base[i],y=base[i+1],z=base[i+2];
-        indent(x,y,z,anchors,strength,shift);
-        const angle=strength*(.32*fissure+.14*branch)*y;
-        const co=Math.cos(angle),si=Math.sin(angle);
-        const u=x*(1+strength*squeeze)+strength*tilt*y;
-        const v=z*(1+strength*.16*(texture-.5));
-        pos.array[i]=co*u+si*v-shift[0];
-        pos.array[i+1]=y*(1-strength*squeeze*.55)-shift[1];
-        pos.array[i+2]=co*v-si*u-shift[2];
+    const g=mesh.geometry,attr=g.attributes.color;
+    const selected=state.probes[active];
+    heat=!!(amount&&selected?.map);
+    attr.array.set(colors);
+    if(heat){
+      const cool=new T.Color(0x36648c),warm=new T.Color(0xffd354),hot=new T.Color(0xd53e27);
+      const tmp=new T.Color();
+      for(let i=0;i<n;i++){
+        const ratio=Math.sqrt(selected.map[i])/selected.peakMM;
+        if(ratio<.65)tmp.copy(cool).lerp(warm,ratio/.65);else tmp.copy(warm).lerp(hot,(ratio-.65)/.35);
+        tmp.toArray(attr.array,i*3);
       }
-      pos.needsUpdate=true;
-      mesh.geometry.computeVertexNormals();
-      mesh.geometry.computeBoundingSphere();
-      mesh.visible=!(cut && mesh.name==='heart_right_ventricle');
-      mesh.material.wireframe=wire;
     }
-    for(const a of anchors){
-      const p=meshes.find(m=>m.name===a.name).geometry.attributes.position.array;
-      a.xyz=Array.from(p.subarray(a.vertex*3,a.vertex*3+3));
-      a.localOffset=a.dir.map(d=>-d*strength*a.amplitude);
-      a.depthPct=100*strength*a.amplitude/1.47609;
-    }
+    document.querySelector('.legend').hidden=heat;
+    document.getElementById('scale').hidden=!heat;
+    attr.needsUpdate=true;
+    for(let i=0;i<mean.length;i++)pos.array[i]=mean[i]+amount*state.full[i];
+    pos.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
+    mesh.material.wireframe=wire;
+    mesh.material.transparent=cut;mesh.material.opacity=cut ? .29 : 1;
+    mesh.material.depthWrite=!cut;
     render();
-    return anchors;
+    return state.probes.map(({map,...a})=>a);
   }
   function focus(i){
-    const a=anchors[i];
-    if(!a)return;
-    controls.target.set(...a.xyz).multiplyScalar(.64);
-    camera.position.set(...a.dir).multiplyScalar(3.4).add(controls.target);
+    const a=state?.probes[i];
+    if(!a||a.vertex===null)return;
+    const v=world(a.vertex);
+    controls.target.copy(v).multiplyScalar(.63);
+    camera.position.copy(v).normalize().multiplyScalar(3.5).add(controls.target);
     controls.update();render();
   }
   function obj(){
-    const lines=['# Tongue2Heart - illustrative deformation only, arbitrary units',
-      '# Based on Browne & Schlehlein, HuBMAP Heart Male v1.3, CC BY 4.0',
-      '# https://doi.org/10.48539/HBM564.WKNG.249 https://creativecommons.org/licenses/by/4.0/'];
-    let offset=1;
-    for(const m of meshes){
-      const p=m.geometry.attributes.position.array, f=m.geometry.index.array;
-      lines.push('o '+m.name);
-      for(let i=0;i<p.length;i+=3)lines.push('v '+p[i].toFixed(6)+' '+p[i+1].toFixed(6)+' '+p[i+2].toFixed(6));
-      for(let i=0;i<f.length;i+=3)lines.push('f '+(offset+f[i])+' '+(offset+f[i+1])+' '+(offset+f[i+2]));
-      offset+=p.length/3;
-    }
+    const lines=['# Tongue2Heart - synthetic biventricular shape, centered mm, blend '+amount,
+      '# Schuler and Loewe, 2021, https://doi.org/10.5281/zenodo.4506463',
+      '# CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ - rotated, truncated and resampled',
+      'o ventricles'];
+    const p=pos.array,f=mesh.geometry.index.array;
+    for(let i=0;i<p.length;i+=3)lines.push('v '+p[i].toFixed(6)+' '+p[i+1].toFixed(6)+' '+p[i+2].toFixed(6));
+    for(let i=0;i<f.length;i+=3)lines.push('f '+(1+f[i])+' '+(1+f[i+1])+' '+(1+f[i+2]));
     return lines.join('\n');
   }
-  return {reset,update,obj,focus,zoom(factor){
-    const d=camera.position.sub(controls.target);
-    d.setLength(T.MathUtils.clamp(d.length()*factor,controls.minDistance,controls.maxDistance));
-    camera.position.add(controls.target);controls.update();render();
-  }};
+  return {reset,update,obj,focus,
+    heatmap:()=>state.probes[active]?.map?.map(Math.sqrt),
+    zoom(factor){
+      const d=camera.position.sub(controls.target);
+      d.setLength(T.MathUtils.clamp(d.length()*factor,controls.minDistance,controls.maxDistance));
+      camera.position.add(controls.target);controls.update();render();
+    }};
 }

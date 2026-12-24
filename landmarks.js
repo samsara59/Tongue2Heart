@@ -1,4 +1,4 @@
-// This coordinate system is an explicit visualization convention, not an anatomical finding.
+// Locations on the illustrated tongue only. The network determines the response.
 export const exampleMarks=[
   {u:.22,v:.28,t:.23,side:-1,weight:.68,source:'示例'},
   {u:.79,v:.36,t:.32,side:1,weight:.82,source:'示例'},
@@ -42,41 +42,4 @@ export function findMarks(maps,bounds,score){
     if(marks.length>=6)break;
   }
   return marks.sort((a,b)=>a.v-b.v);
-}
-
-export function anchorMarks(marks,meshes){
-  const used=new Set();
-  return marks.map((m,k)=>{
-    const leftImage=m.side<0, upper=m.t<.4;
-    const name=upper?(leftImage?'right_cardiac_atrium':'left_cardiac_atrium'):
-      (leftImage?'heart_right_ventricle':'heart_left_ventricle');
-    const mesh=meshes.find(g=>g.name===name);
-    const region=(leftImage?'右':'左')+(upper?'心房':'心室')+'外侧';
-    const zone='图'+(m.imageSide<0?'左':'右')+(upper?'上':m.t<.67?'中':'下')+'缘';
-    const targetY=upper?.59-1.1*m.t:.16-1.23*(m.t-.4);
-    const p=mesh.userData.base;
-    let best=-Infinity,idx=-1;
-    for(let j=0;j<p.length;j+=3){
-      const value=m.side*p[j]+.24*p[j+2]-12*(p[j+1]-targetY)**2;
-      if(value>best&&!used.has(name+'/'+j)){best=value;idx=j;}
-    }
-    used.add(name+'/'+idx);
-    const ref=Array.from(p.subarray(idx,idx+3));
-    const vector=[m.side,.44*ref[1],.36];
-    const length=Math.hypot(...vector);
-    return {...m,id:k+1,region,zone,name,vertex:idx/3,ref,dir:vector.map(v=>v/length),
-      amplitude:.028+.056*m.weight};
-  });
-}
-
-// Compact, smooth and bounded local displacement applied to all nearby vertices.
-export function indent(x,y,z,anchors,strength,out){
-  let dx=0,dy=0,dz=0;
-  for(const p of anchors){
-    const r2=(x-p.ref[0])**2+(y-p.ref[1])**2+(z-p.ref[2])**2;
-    if(r2>.21)continue;
-    const amount=p.amplitude*strength*Math.exp(-r2/.025);
-    dx+=p.dir[0]*amount;dy+=p.dir[1]*amount;dz+=p.dir[2]*amount;
-  }
-  out[0]=dx;out[1]=dy;out[2]=dz;
 }

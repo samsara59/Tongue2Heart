@@ -1,0 +1,155 @@
+// Browser equivalent of observations.py. Images and feature maps stay local.
+import { exampleMarks } from './landmarks.js';
+const N=56,W=28,A=W*W;
+let model,conditional;
+let runtime;
+export async function createSession(name) {
+  runtime ||= import('./vendor/ort.wasm.min.mjs').then(ort=>{
+    ort.env.wasm.numThreads=1;
+    ort.env.wasm.wasmPaths=new URL('./vendor/',import.meta.url).href;
+    return ort;
+  });
+  const ort=await runtime;
+  const session=await ort.InferenceSession.create('./assets/'+name+'.onnx',{executionProviders:['wasm']});
+  return {ort,session};
+}
+
+export function demoMask(){
+  const c=document.createElement('canvas');
+  c.width=c.height=N;
+  const ctx=c.getContext('2d');
+  ctx.scale(N/200,N/200);
+  const body=document.querySelector('#sample path');
+  ctx.fill(new Path2D(body.getAttribute('d')));
+  const rgba=ctx.getImageData(0,0,N,N).data;
+  return Float32Array.from({length:N*N},(_,i)=>rgba[i*4+3]>127?1:0);
+}
+
+
+export function demo(){
+  const fg=demoMask(),f=new Float32Array(4*N*N);
+  f.set(fg);
+  const cracks=fissureSamples(null);
+  for(let i=0;i<fg.length;i++)if(fg[i]){
+    const x=(i%N+.5)/N,y=(Math.floor(i/N)+.5)/N;
+    const peak=points=>Math.exp(-Math.min(...points.map(p=>(p.u-x)**2+(p.v-y)**2))/.004);
+    f[N*N+i]=.24+.08*Math.cos(23*x+41*y)+peak(cracks)*.3;
+    f[2*N*N+i]=.02+.82*peak(cracks);
+    f[3*N*N+i]=.01+.78*peak(exampleMarks);
+  }
+  return condition(f);
+}
+
+export function fromImage(rgb,responses,fg){
+  const f=new Float32Array(4*N*N);
+  f.set(fg);
+  const gray=i=>(rgb[i]*.299+rgb[i+1]*.587+rgb[i+2]*.114)/255;
+  for(let i=0;i<fg.length;i++)if(fg[i]){
+    let sum=0;
+    const x0=i%N*4,y0=Math.floor(i/N)*4;
+    for(let y=y0;y<y0+4;y++)for(let x=x0;x<x0+4;x++){
+      const p=4*(224*y+x),g=gray(p);
+      if(x<223)sum+=Math.abs(gray(p+4)-g);
+      if(y<223)sum+=Math.abs(gray(p+896)-g);
+    }
+    f[N*N+i]=Math.min(1,sum*12/16);
+    for(let k=0;k<2;k++)f[(2+k)*N*N+i]=1/(1+Math.exp(-responses[k*N*N+i]/2));
+  }
+  return condition(f);
+}
+
+function condition(f){
+  let x0=N,x1=0,y0=N,y1=0;
+  const inside=[];
+  for(let i=0;i<N*N;i++)if(f[i]){
+    const x=i%N,y=Math.floor(i/N);
+    inside.push({u:(x+.5)/N,v:(y+.5)/N});
+    x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+  }
+  if(x1-x0<6||y1-y0<6)throw Error('请让舌体居中并靠近镜头。');
+  const w=x1-x0+1,h=y1-y0+1,s=Math.max(w,h);
+  const left=x0+(w-s)/2,top=y0+(h-s)/2, maps=new Float32Array(4*A);
+  for(let i=0;i<A;i++){
+    const x=Math.floor(left+(i%W+.5)*s/W),y=Math.floor(top+(Math.floor(i/W)+.5)*s/W);
+    if(x<0||x>=N||y<0||y>=N)continue;
+    for(let k=0;k<4;k++)maps[k*A+i]=f[k*N*N+y*N+x];
+  }
+  function nearest(u,v){
+    let best=Infinity,cell;
+    for(const c of inside){
+      const d=(c.u-u)**2+(c.v-v)**2;
+      if(d<best){cell=c;best=d;}
+    }
+    return cell;
+  }
+  const regions=[['舌根侧',.5,.13],['图左缘',.1,.5],['舌中央',.5,.5],['图右缘',.9,.5],['舌尖侧',.5,.87]]
+    .map(([zone,x,y])=>({...nearest((x0+w*x)/N,(y0+h*y)/N),zone,source:'五区取样'}));
+  function ablate(m,kind){
+    const patch=maps.slice(),x=(N*m.u-left)*W/s,y=(N*m.v-top)*W/s;
+    const channels=kind==='marks'?[3]:kind==='cracks'?[2]:[0,1,2,3];
+    for(let j=0;j<A;j++){
+      const d=(j%W+.5-x)**2+(Math.floor(j/W)+.5-y)**2;
+      if(d<=9)for(const k of channels)patch[k*A+j]=0;
+    }
+    return patch;
+  }
+  return {nearest,regions,maps,ablate};
+}
+
+// The same four Gaussian draws are used for the full input and every ablation.
+function sample(seed){
+  let s=seed>>>0;
+  const uniform=()=>((s=(Math.imul(1664525,s)+1013904223)>>>0)+.5)/4294967296;
+  return Float32Array.from({length:4},()=>Math.sqrt(-2*Math.log(uniform()))*Math.cos(2*Math.PI*uniform()));
+}
+
+export async function generate(input,marks,kind,seed,prior){
+  model ||= createSession('inverse');
+  conditional ||= createSession('condition');
+  const [{ort,session},size]=await Promise.all([model,conditional]);
+  const n=marks.length+1, maps=new Float32Array(n*4*A),noise=new Float32Array(n*4);
+  maps.set(input.maps);
+  const draw=sample(seed);
+  for(let i=0;i<n;i++){
+    noise.set(draw,4*i);
+    if(i)maps.set(input.ablate(marks[i-1],kind),i*4*A);
+  }
+  const result=await session.run({maps:new ort.Tensor('float32',maps,[n,4,W,W]),
+    noise:new ort.Tensor('float32',noise,[n,4])});
+  const score=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const values=maps.slice((4*i+3)*A,(4*i+4)*A).sort();
+    for(let k=A-40;k<A;k++)score[i]+=values[k]/40;
+  }
+  const comparison=await size.session.run({base:result.weights,
+    score:new ort.Tensor('float32',score,[n,1])});
+  const radii=Array.from(comparison.radius.data.slice(0,2));
+  const w=prior?comparison.adjusted.data:result.weights.data;
+  if(w.length!==20*n||!w.every(Number.isFinite))throw Error('生成参数异常。');
+  return {seed,radii,prior,score:score[0],weights:w.slice(0,20),variants:marks.map((m,i)=>({...m,
+    altered:w.slice(20*(i+1),20*(i+2))}))};
+}
+
+// Pick dispersed samples on the candidate skeleton, without inventing missing branches.
+export function fissureSamples(data){
+  let points=[];
+  if(!data){
+    points=[[.5,.15],[.39,.265],[.59,.41],[.5,.51],[.465,.685],[.55,.74]];
+  }else{
+    const {pix}=data.graph;
+    if(data.params.fissure<.25)return [];
+    for(let j=0;j<pix.length;j++)if(pix[j])points.push([((j%224)+.5)/224,(Math.floor(j/224)+.5)/224]);
+  }
+  const picked=[];
+  while(points.length&&picked.length<6){
+    let index=0,max=-1;
+    for(const [k,[x,y]] of points.entries()){
+      const d=picked.length?Math.min(...picked.map(p=>Math.hypot(x-p.u,y-p.v))):1-y;
+      if(d>max){max=d;index=k;}
+    }
+    if(max<.09&&picked.length)break;
+    const [u,v]=points.splice(index,1)[0];
+    picked.push({u,v,source:data?'暗线候选':'裂纹示例',probe:true});
+  }
+  return picked.sort((a,b)=>a.v-b.v).map((p,i)=>({...p,zone:'暗线 '+(i+1)}));
+}
