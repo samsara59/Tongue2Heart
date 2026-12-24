@@ -5,9 +5,9 @@ import torch
 import torch.nn.functional as F
 from atlas_data import CACHE, OUT, SOURCES, SPLITS, TongueNet
 from refine import Outline, read, minibatch
+from training_cache import INVERSE_CACHE
 
 SIZE = 28
-FLOW = OUT.parent / 'inverse'
 
 
 def crop_maps(maps):
@@ -47,7 +47,7 @@ def build():
     torch.set_num_threads(4)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
     body, outline = load_models(device)
-    FLOW.mkdir(exist_ok=True,parents=True)
+    INVERSE_CACHE.mkdir(exist_ok=True,parents=True)
     stats = {}
     for key in SPLITS:
         x, _, src = read(key)
@@ -67,9 +67,9 @@ def build():
                     labels.append(k)
         stats[key] = {k:labels.count(i) for i,k in enumerate(SOURCES)}
         print(key, len(rows), 'excluded',len(x)-len(rows),stats[key],flush=True)
-        np.savez(FLOW/(key+'.npz'),maps=np.stack(rows),src=np.array(labels))
+        np.savez_compressed(INVERSE_CACHE/(key+'.npz'),maps=np.stack(rows),src=np.array(labels))
         del x,rows
-    (FLOW/'counts.json').write_text(json.dumps(stats,indent=2))
+    (INVERSE_CACHE/'counts.json').write_text(json.dumps(stats,indent=2))
 
 
 if __name__=='__main__':

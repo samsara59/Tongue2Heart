@@ -118,6 +118,8 @@ python src/generate.py data/private/photo.jpg --direction all --out models/gener
 ./scripts/learn_inverse.ps1 -Python python -Epochs 40
 ```
 
+训练缓存位于 `data/cache`，采用无损压缩。轮廓和标注图像在 `atlas/`，四方向生成器使用的特征图在 `inverse/`。模型权重仍保存在 `models/`，生成结果在 `models/generated/`。有完整的特征图和心脏形状系数时，继续训练可跳过前面的图像处理。更换数据或识别器后请使用 `-Rebuild`。旧版项目升级时，可将 `models/atlas` 下的三个数据划分及对应的 `*_labeled.npz`、`sources.json` 移至 `data/cache/atlas`，将 `models/inverse` 下的 `train.npz`、`val.npz`、`test.npz`、`counts.json` 移至 `data/cache/inverse`。原有未压缩文件也可直接读取。
+
 首次复现先准备下文两套基础数据。其余四套放在 data/public 下，依次为 TonguExpert 的原始 zip、Tongueset3 的 img 和 gt、BioHit/raw/TongeImageDataset 的 dataset 和 groundtruth/mask、Tongue2021/repository 中带内嵌原图的标注 zip。仅使用能从标注读取图像的 400 份 Tongue2021 记录。公开仓库不包含训练图、图像缓存或个人网格。
 
 ```bash

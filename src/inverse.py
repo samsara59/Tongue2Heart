@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from torch import nn
 from wholeheart import MODES, ASSETS, DATA
+from training_cache import INVERSE_CACHE
 
 ROOT = Path('models/inverse')
 PER_MAP = 7
@@ -93,7 +94,7 @@ class Generator(nn.Module):
 
 
 def from_disk(key):
-    with np.load(ROOT/(key+'.npz')) as d:
+    with np.load(INVERSE_CACHE/(key+'.npz')) as d:
         return torch.from_numpy(d['maps']),torch.from_numpy(d['src'])
 
 
@@ -118,6 +119,7 @@ def distribution_loss(z,hearts):
 
 
 def train(args):
+    ROOT.mkdir(exist_ok=True,parents=True)
     torch.manual_seed(args.seed)
     torch.set_num_threads(4)
     start = time.perf_counter()
@@ -192,7 +194,7 @@ def export():
     np.testing.assert_allclose(out,weights.numpy(),atol=1e-4,rtol=1e-4)
     report = json.loads((ROOT/'fit.json').read_text())
     report.update(task='Unpaired whole-heart fitting with CT coefficient distribution matching. No joint tongue-heart observations.',
-                  dimensions=[DIM,NOISE,MODES],counts=json.loads((ROOT/'counts.json').read_text()),
+                  dimensions=[DIM,NOISE,MODES],counts=json.loads((INVERSE_CACHE/'counts.json').read_text()),
                   sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                   test=dict(n=len(test),nll_per_dim=round6(net.nll(inp).mean()),
                     whitened_gaussian_baseline=round6(.5*inp.square().mean()),

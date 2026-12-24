@@ -10,6 +10,7 @@ import numpy as np
 import torch
 from model import TongueNet
 from prepare import decode, SPLITS
+from training_cache import ATLAS_CACHE
 
 ROOT = Path('data/public')
 CACHE = Path('data/processed')
@@ -55,7 +56,7 @@ def canonical(mask):
 def prepare():
     cv2.setNumThreads(1)
     torch.set_num_threads(4)
-    OUT.mkdir(exist_ok=True,parents=True)
+    ATLAS_CACHE.mkdir(exist_ok=True,parents=True)
     device='cuda' if torch.cuda.is_available() else 'cpu'
     net=TongueNet()
     net.load_state_dict(torch.load('models/fusion/best.pt',map_location='cpu',weights_only=True))
@@ -141,11 +142,11 @@ def prepare():
             stats[SOURCES[idx]][key]+=1
         src,mask,pred=map(np.stack,zip(*accepted))
         assert set(src)==set(range(6))
-        np.savez(OUT/(key+'.npz'),src=src,mask=mask,pred=pred)
+        np.savez_compressed(ATLAS_CACHE/(key+'.npz'),src=src,mask=mask,pred=pred)
         images_rgb,masks=map(np.stack,zip(*rgb))
-        np.savez(OUT/(key+'_labeled.npz'),x=images_rgb,y=masks,src=src[src!=0])
+        np.savez_compressed(ATLAS_CACHE/(key+'_labeled.npz'),x=images_rgb,y=masks,src=src[src!=0])
         del images_rgb,masks
-    (OUT/'sources.json').write_text(json.dumps(stats,indent=2))
+    (ATLAS_CACHE/'sources.json').write_text(json.dumps(stats,indent=2))
     print(stats)
 
 

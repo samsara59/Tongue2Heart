@@ -13,18 +13,19 @@ function Invoke-TrainingStep([string]$File, [string[]]$Options) {
 }
 try {
     if (Test-Path ".work/deps/onnx") { $env:PYTHONPATH = (Resolve-Path ".work/deps").Path }
-    if (!(Test-Path "models/fusion/best.pt")) {
-        & ./scripts/finetune.ps1 -Python $Python
-    }
-    if ($Rebuild -or !(Test-Path "models/atlas/sources.json")) {
-        Invoke-TrainingStep "src/atlas_data.py"
-        $Rebuild = $true
-    }
-    if ($Rebuild -or !(Test-Path "models/atlas/outline.pt")) {
-        Invoke-TrainingStep "src/refine.py"
-        $Rebuild = $true
-    }
-    if ($Rebuild -or !(Test-Path "models/inverse/counts.json")) {
+    $splits = @("train", "val", "test")
+    $missingMaps = $splits | Where-Object { !(Test-Path -LiteralPath "data/cache/inverse/$_.npz" -PathType Leaf) }
+    if ($Rebuild -or $missingMaps -or !(Test-Path -LiteralPath "data/cache/inverse/counts.json")) {
+        if (!(Test-Path "models/fusion/best.pt")) {
+            & ./scripts/finetune.ps1 -Python $Python
+        }
+        $missingImages = $splits | Where-Object { !(Test-Path -LiteralPath "data/cache/atlas/${_}_labeled.npz" -PathType Leaf) }
+        if ($Rebuild -or $missingImages -or !(Test-Path -LiteralPath "data/cache/atlas/sources.json")) {
+            Invoke-TrainingStep "src/atlas_data.py"
+        }
+        if ($Rebuild -or !(Test-Path "models/atlas/outline.pt")) {
+            Invoke-TrainingStep "src/refine.py"
+        }
         Invoke-TrainingStep "src/observations.py"
     }
     if ($Rebuild -or !(Test-Path "web/assets/whole-heart.bin") -or !(Test-Path "web/assets/reference-p95.bin") -or !(Test-Path "data/whole/scores.npy")) {

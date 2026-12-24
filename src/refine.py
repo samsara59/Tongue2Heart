@@ -9,6 +9,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 from atlas_data import OUT, CACHE, SOURCES, canonical
+from training_cache import ATLAS_CACHE
 from pathlib import Path
 ASSET = Path('web/assets')
 
@@ -25,7 +26,7 @@ class Outline(nn.Module):
 
 
 def read(key):
-    with np.load(OUT/(key+'_labeled.npz')) as d:
+    with np.load(ATLAS_CACHE/(key+'_labeled.npz')) as d:
         return tuple(torch.from_numpy(d[k]) for k in ('x','y','src'))
 
 
@@ -45,6 +46,7 @@ def dice(mask,target):
 
 
 def main(args):
+    OUT.mkdir(exist_ok=True,parents=True)
     start=time.perf_counter()
     torch.manual_seed(42)
     torch.set_num_threads(4)

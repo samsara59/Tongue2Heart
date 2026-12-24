@@ -8,11 +8,11 @@ import numpy as np
 import torch
 from torch import nn
 from wholeheart import DATA, ASSETS, MODES
+from training_cache import INVERSE_CACHE
 from spatial import (PERM, ORIENTATIONS, R, C, K, FEATURES, features, prepare_chart,
                      shape_operators)
 
 OUT = Path('models/directions')
-CACHE = Path('models/inverse')
 ENTROPY = .14
 SEED = 42
 
@@ -91,7 +91,7 @@ def fit(args):
     target = codes@ct.T
     sets = []
     for split in ('train','val','test'):
-        with np.load(CACHE/(split+'.npz')) as d:
+        with np.load(INVERSE_CACHE/(split+'.npz')) as d:
             sets.append(tensor(features(d['maps'])))
     train,val,test = sets
     mean,sd = train.mean(0),train.std(0).clamp_min(.005)
