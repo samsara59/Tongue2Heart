@@ -189,3 +189,110 @@
   .outline i{display:none}
   .top{left:7px;right:7px}
 }
+/* Mean wire surface, full-strength generated mesh, and paired vertex labels */
+#traces{position:absolute;top:1%;left:0;width:100%;height:79%;pointer-events:none;display:block;overflow:hidden}
+#markers{pointer-events:none}
+#markers .pin{display:flex;align-items:center;justify-content:center}
+#markers .pin strong,#markers .pin small{display:none}
+#markers .pin b{font:inherit}
+#markers.labeled .pin{display:grid;grid-template-columns:26px 1fr;gap:2px 6px;width:132px;height:auto;min-height:43px;padding:6px 9px;background:#ffffffef;border:1px solid #c6dcd9;border-radius:10px;color:#113c46;text-align:left;box-shadow:0 2px 8px #152a2820;white-space:nowrap}
+#markers.labeled .pin:after{display:none}
+#markers.labeled .pin strong,#markers.labeled .pin small{display:block;font:600 13px/1.25 "Microsoft YaHei",sans-serif}
+#markers.labeled .pin small{font-size:11px;font-weight:400;color:#536b70}
+#markers.labeled .pin b,#pairList button b{display:grid;place-items:center;min-width:25px;height:25px;border-radius:50%;color:white;background:#155467;font:600 12px system-ui}
+#markers.labeled .pin b{grid-row:1/4}
+#markers.labeled .pin[data-channel="cracks"] b,#pairList button[data-channel="cracks"] b,#preview #photoPins .pin[data-channel="cracks"],#samplePins .pin[data-channel="cracks"]{background:#99540e}
+#markers.labeled .pin[aria-pressed=true],#markers.labeled .pin:hover{border-color:#16877b;box-shadow:0 0 0 3px #16877b25}
+#preview #photoPins .pin[aria-pressed=true]{background:#ffc649;color:#26342f}
+#markers.labeled .pin.dense{min-height:25px;padding:3px 6px}
+#markers.labeled .pin.dense small{display:none}
+#stackLegend{position:absolute;left:22px;bottom:143px;display:flex;align-items:center;gap:13px;padding:5px 10px;background:#ffffffeb;border-radius:8px;font-size:12px;color:#365953;pointer-events:none}
+#stackLegend span:before{content:"";display:inline-block;margin-right:6px;width:9px;height:9px;border:2px solid #007e85;border-radius:50%;vertical-align:middle}
+#stackLegend span+span:before{border:0;background:#d86547}
+#stackLegend b{font-size:11px}
+#stackLegend .zoomed{color:#985018}
+#amplify,#allPoints{font-size:12px;color:#0f6159;border:1px solid #bcdcd5;background:#eff7f4;border-radius:7px;padding:5px 10px}
+#amplify[aria-pressed=true]{background:#fff1cd;color:#81491b;border-color:#e8d29e}
+#pairHead,#pairList button{display:grid;grid-template-columns:42px minmax(62px,1fr) 80px 80px;gap:3px;align-items:center;padding:5px 4px;text-align:left}
+#pairHead{font-size:12px;color:var(--text)}
+#pairHead span:nth-child(n+3){text-align:right}
+#pairList{margin:0 0 7px;gap:1px;max-height:330px}
+#pairList button{font-size:13px;min-height:33px}
+#pairList button small{display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:13px;font-variant-numeric:tabular-nums}
+#pairList button small em{font-size:11px;font-style:normal;color:#617570}
+#detail{line-height:1.75}
+#detail strong{color:#0d594d}
+#missing:not(:empty){color:#815017;margin:5px 0}
+#kinds{gap:1px;margin:8px 0 2px}
+#kinds button{font-size:12px}
+#kinds button:last-child{flex:1.4}
+.pair-actions{flex-wrap:wrap;gap:4px}
+@media(min-width:960px){
+  .workspace .pairs{padding:15px 17px}
+  #markers.labeled .pin{max-width:22%}
+  .stage{height:clamp(625px,73vh,795px)}
+  .workspace aside{align-self:start}
+}
+@media(max-width:1160px){
+  #stackLegend{bottom:162px}
+  .scenario .counts{display:none}
+  .modes button{padding:0 8px}
+}
+@media(max-width:959px){
+  .workspace .reference{grid-row:5}
+  .workspace .pairs{grid-row:3}
+  .comparing .workspace .reference{grid-row:5}
+  .comparing .workspace .pairs{grid-row:4}
+}
+@media(max-width:640px){
+  #traces{height:64%;top:5%;width:94%}
+  #markers.labeled .pin{min-height:22px;width:auto;padding:3px 4px;grid-template-columns:19px 1fr;gap:3px;border-radius:7px}
+  #markers.labeled .pin b{width:19px;height:19px;min-width:19px;font-size:10px}
+  #markers.labeled .pin strong{font-size:10px}
+  #markers.labeled .pin small{display:none}
+  .stage{height:555px}
+  .stage .views{display:flex;justify-content:space-around;top:auto;bottom:112px;left:50%;transform:translateX(-50%);width:185px;flex-direction:row;height:33px}
+  .views hr{display:none}
+  .scenario{bottom:55px;gap:4px;padding:7px 4px}
+  #amplify,#allPoints{padding:5px 6px;font-size:11px}
+  #structure{font-size:11px;padding:4px 1px}
+  .scenario label{font-size:0;gap:0}
+  #refScale,#stackLegend,#scale,.legend{bottom:154px}
+  #stackLegend{left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px}
+  .modes button,.outline{font-size:11px;padding:0 5px}
+  .outline{min-width:48px}
+  #pairHead,#pairList button{grid-template-columns:32px minmax(55px,1fr) 72px 72px}
+  #pairList button,#pairList button small{font-size:12px}
+  #pairList button small em{font-size:10px}
+  .workspace #frame{max-width:100%}
+}
+#markers.labeled .pin.tight small:last-child{display:none}
+#jointDemo{display:block;color:var(--green);font-size:12px;text-decoration:underline;text-underline-offset:3px;margin:6px auto 0}
+#pairHead{font-size:11px}
+@media(min-width:641px) and (max-width:760px){.stage .views{right:9px}.modes button,.top .outline{padding:0 7px}}
+@media(max-width:640px){
+  #markers.labeled .pin b{grid-row:auto}
+  .strength{height:38px}
+  #markers.labeled .pin{min-height:21px}
+}
+#measures{display:flex;gap:4px;padding-bottom:6px}
+#measures button{flex:1;border-radius:7px;border:1px solid var(--border);padding:5px 2px;color:var(--text);font-size:12px}
+#measures button[aria-pressed=true]{color:white;background:#176459;border-color:#176459}
+#markers.labeled .pin small[data-sign=positive],#pairList button small[data-sign=positive]{color:#ac371e}
+#markers.labeled .pin small[data-sign=negative],#pairList button small[data-sign=negative]{color:#215baf}
+#markers.labeled .pin small[data-sign=neutral],#pairList button small[data-sign=neutral]{color:#475e65}
+#markers.labeled .pin small:last-child{font-weight:600}
+#signedKey{font-size:11px}
+#metricHint{font-size:12px}
+#markers.labeled .pin.tight small:not(:last-child){display:none}
+#markers.labeled .pin.tight:not(.dense) small:last-child{display:block}
+@media(max-width:640px){
+  #stackLegend{gap:6px;font-size:10px}
+  #stackLegend:has(#signedKey:not([hidden])) #stackSolid{display:none}
+  #markers.labeled .pin.tight:not(.dense) small:last-child{display:none}
+  #signedKey{font-size:10px}
+  #pairList button small{font-size:11px}
+}
+#seePart{margin-top:5px;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;color:#fff;background:#11695f}
+#markers.labeled .pin[data-sign=positive]{border-left:3px solid #c04c2c}
+#markers.labeled .pin[data-sign=negative]{border-left:3px solid #356bbb}

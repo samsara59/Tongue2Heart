@@ -85,22 +85,25 @@ function condition(f){
   const regions=[['舌根侧',.5,.13],['图左缘',.1,.5],['舌中央',.5,.5],['图右缘',.9,.5],['舌尖侧',.5,.87]]
     .map(([zone,x,y])=>({...nearest((x0+w*x)/N,(y0+h*y)/N),zone,source:'五区取样'}));
   const cells=layout(maps);
-  function ablate(m,kind){
-    const patch=maps.slice(),x=(N*m.u-left)*W/s,y=(N*m.v-top)*W/s;
-    const channels=kind==='marks'?[3]:kind==='cracks'?[2]:[0,1,2,3];
+  function locate(m){
+    const x=(N*m.u-left)*W/s,y=(N*m.v-top)*W/s;
     let best=Infinity,center=-1;
     for(let j=0;j<A;j++)if(cells[j]>=0){
       const d=(j%W+.5-x)**2+(Math.floor(j/W)+.5-y)**2;
       if(d<best){best=d;center=j;}
     }
-    const cell=cells[center];
+    return {center,cell:cells[center],distance:Math.sqrt(best)};
+  }
+  function ablate(m,kind){
+    const patch=maps.slice(),{center,cell}=locate(m);
+    const channels=kind==='marks'?[3]:kind==='cracks'?[2]:[0,1,2,3];
     for(let j=0;j<A;j++)if(cells[j]===cell){
       const d=(j%W-center%W)**2+(Math.floor(j/W)-Math.floor(center/W))**2;
       if(d<=9)for(const k of channels)patch[k*A+j]=0;
     }
     return {cell,patch};
   }
-  return {nearest,regions,maps,cells,ablate};
+  return {nearest,regions,maps,cells,locate,ablate};
 }
 
 // The same four Gaussian draws are used for the full input and every ablation.
@@ -148,7 +151,7 @@ export async function generate(input,marks,kind,seed,compare){
   local.set(localFeatures(input.maps,input.cells));
   for(let i=0;i<n;i++)noise.set(draw,4*i);
   for(const [i,m] of marks.entries()){
-    const {cell,patch}=input.ablate(m,kind);
+    const {cell,patch}=input.ablate(m,m.channel||kind);
     cells.push(cell);local.set(localFeatures(patch,input.cells),(i+1)*288);
   }
   if(compare){
@@ -176,26 +179,34 @@ export async function generate(input,marks,kind,seed,compare){
   });
 }
 
-// Pick dispersed samples on the candidate skeleton, without inventing missing branches.
+// Sample only the central two columns. One representative per longitudinal
+// band avoids counting several dark pixels on one crack as separate lesions.
 export function fissureSamples(data){
-  let points=[];
-  if(!data){
-    points=[[.5,.15],[.39,.265],[.59,.41],[.5,.51],[.465,.685],[.55,.74]];
-  }else{
-    const {pix}=data.graph;
-    if(data.params.fissure<.25)return [];
-    for(let j=0;j<pix.length;j++)if(pix[j])points.push([((j%224)+.5)/224,(Math.floor(j/224)+.5)/224]);
+  if(!data)return [[.5,.15],[.5,.36],[.5,.56],[.5,.78]].map(([u,v],row)=>({
+    u,v,row,source:'裂纹示例',channel:'cracks'
+  }));
+  if(data.params.fissure<.25)return [];
+  const {pix}=data.graph,bands=[[],[],[],[]];
+  for(let j=0;j<pix.length;j++)if(pix[j]){
+    const point={u:((j%224)+.5)/224,v:(Math.floor(j/224)+.5)/224};
+    const {cell,distance}=data.condition.locate(point);
+    if(distance>1.2||![2,3].includes(cell%6))continue;
+    const row=Math.floor(cell/6);
+    const y=Math.floor(j/224)>>2;
+    const mask=data.mask56.subarray(y*56,y*56+56);
+    const l=mask.indexOf(1),r=mask.lastIndexOf(1);
+    if(l<0)continue;
+    // Prefer continuous, near-midline dark ridges over isolated shadows.
+    let support=0;
+    for(let dy=-5;dy<=5;dy++)for(let dx=-3;dx<=3;dx++)if(pix[j+dy*224+dx])support++;
+    const offset=Math.abs(56*point.u-(l+r+1)/2)/(r-l+1);
+    bands[row].push({...point,row,score:Math.min(support,12)-offset*48});
   }
   const picked=[];
-  while(points.length&&picked.length<6){
-    let index=0,max=-1;
-    for(const [k,[x,y]] of points.entries()){
-      const d=picked.length?Math.min(...picked.map(p=>Math.hypot(x-p.u,y-p.v))):1-y;
-      if(d>max){max=d;index=k;}
-    }
-    if(max<.09&&picked.length)break;
-    const [u,v]=points.splice(index,1)[0];
-    picked.push({u,v,source:data?'暗线候选':'裂纹示例',probe:true});
+  for(const band of bands){
+    if(band.length<3)continue;
+    const p=band.sort((a,b)=>b.score-a.score).find(a=>picked.every(b=>Math.hypot(a.u-b.u,a.v-b.v)>.105));
+    if(p)picked.push({u:p.u,v:p.v,row:p.row,channel:'cracks',source:'中央暗线候选'});
   }
-  return picked.sort((a,b)=>a.v-b.v).map((p,i)=>({...p,zone:'暗线 '+(i+1)}));
+  return picked;
 }
