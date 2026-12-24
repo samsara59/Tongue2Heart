@@ -14,9 +14,9 @@
   <a href="https://github.com/samsara59/Tongue2Heart" target="_blank" rel="noopener noreferrer"><i data-icon="git"></i>GitHub<i data-icon="arrow"></i></a></nav>
 </div></header>
 <main class="wrap">
-<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 04</div>
-<h1>从一张舌照生成三维全心</h1>
-<p>固定中央对应中央、外缘对应外缘，比较上下与左右的四种组合。每组都生成 11 个结构。无同人配对，仅供研究，无法据此诊断。</p></div>
+<div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 05</div>
+<h1>舌象与全心形态对照</h1>
+<p>叠加生成全心与 383 例 CT 的平均网格。点选齿痕或中央裂纹编号，查看响应最大的结构。无同人配对，不能据此诊断。</p></div>
 </div>
 <section class="selection" aria-label="本图方向优选">
   <div><h2 id="ranking">正在比较四个方向…</h2><p id="rankingNote">使用同一张舌照和零噪声输入评分。</p></div>
@@ -55,9 +55,10 @@
 <section class="stage" aria-label="三维心脏交互视图">
   <div class="grid"></div><div class="shadow"></div>
   <canvas id="scene" aria-label="可旋转和缩放的心脏网格"></canvas>
+  <svg id="traces" aria-hidden="true"></svg>
   <div id="markers"></div>
   <div class="top"><div class="modes">
-    <button id="ref" aria-pressed="false">人群均值</button><button id="mapped" aria-pressed="true">生成结果</button><button id="deviation" aria-pressed="true">形态偏离</button>
+    <button id="stack" aria-pressed="true">叠加对照</button><button id="ref" aria-pressed="false">均值</button><button id="mapped" aria-pressed="false">生成结果</button><button id="deviation" aria-pressed="false">形态偏离</button>
   </div><button id="download" class="outline" disabled><i data-icon="save"></i>导出 OBJ</button></div>
   <div id="loading" role="status">正在加载全心网格与四组生成器…</div>
   <div class="views">
@@ -68,12 +69,15 @@
     <button id="reset" title="复位视角" aria-label="复位视角"><i data-icon="reset"></i></button>
   </div>
   <div class="legend"><span>左心室与心肌</span><span>右心室</span><span>左心房</span><span>右心房</span></div>
+  <div id="stackLegend" hidden><span>平均线框</span><span id="stackSolid">生成面</span><strong id="signedKey" hidden></strong><b id="stackZoom">实际比例</b></div>
   <div id="refScale" hidden>0 <i></i> P95 <b></b> 超过 P95</div>
   <div id="scale" hidden>变化小 <i></i> 变化大</div>
   <div class="guidance"><i data-icon="move"></i>拖动旋转 · 滚轮或双指缩放</div>
   <section class="scenario">
     <label for="structure">查看结构 <select id="structure"><option value="all">全心 · 11 个结构</option></select></label>
-    <span class="counts">11,571 顶点 · 23,080 三角面</span>
+    <button id="amplify" aria-pressed="false" title="仅放大显示位移，毫米值和导出保持原比例">放大位移 ×5</button>
+    <button id="allPoints" hidden>全部标记</button>
+    <span class="counts">11,571 顶点</span>
   </section>
   <div class="strength"><label for="strength">均值到样本</label><input type="range" id="strength" min="0" max="100" value="100"><output id="amount" for="strength">100%</output></div>
 </section>
@@ -94,30 +98,40 @@
   <div id="preview" hidden><div id="frame"><canvas id="photo"></canvas><div id="photoPins" class="pins"></div></div>
     <div class="actions"><button id="overlay" aria-pressed="true">隐藏标注</button><button id="add">补标齿痕</button><button id="replace">选择舌照</button><button id="clear">清除</button></div>
   </div>
+  <button id="jointDemo" hidden>查看齿痕与中裂双标注示意</button>
   <p id="credit" hidden>公开示例图 · <a href="https://commons.wikimedia.org/wiki/File:Lingua_Plicata.jpg">Evcimik · CC0 ↗</a></p>
   <button id="restore" hidden>查看公开舌照示例</button>
   <p class="status" id="status" role="status" hidden></p>
+</section>
+<section class="pairs">
+  <div class="section-title"><h2>逐点结构变化</h2><span id="origin" class="tag">示意图</span></div>
+  <div id="kinds" aria-label="对应点类型">
+    <button data-kind="joint" aria-pressed="true">合看</button>
+    <button data-kind="marks" aria-pressed="false">齿痕</button>
+    <button data-kind="regions">五区</button>
+    <button data-kind="cracks">中裂</button>
+    <button data-kind="probe">自由选点</button>
+  </div>
+  <div id="measures" role="group" aria-label="几何变化量">
+    <button data-measure="local" aria-pressed="true">局部凹凸</button>
+    <button data-measure="normal" aria-pressed="false">内外位移</button>
+    <button data-measure="distance" aria-pressed="false">距离与面积</button>
+  </div>
+  <p id="metricHint" class="note"></p>
+  <div id="pairHead"><span>编号</span><span>峰值结构</span><span>距均值 mm</span><span>遮挡后 mm</span></div>
+  <div id="pairList"></div>
+  <div id="missing" class="note"></div>
+  <div id="detail" aria-live="polite"></div>
+  <div class="pair-actions"><button id="flip">换一个样本</button><button id="remove" hidden>删除选中点</button><button id="savePairs">导出参数</button><button id="savePoints">逐点表格</button></div>
+  <p class="note" id="note">点选编号，查看遮挡前后的顶点变化。</p>
+  <div id="regional" hidden></div>
+  <button id="saveField" disabled>导出选中点的全网格响应</button>
 </section>
 <section class="reference">
   <div class="section-title"><h2>形态偏离</h2><span class="tag" id="referenceId"></span></div>
   <p id="referenceInfo">正在读取 383 例 CT 的形态分布…</p>
   <div id="rankingParts"></div>
   <p class="note">按结构的平均顶点距离排序，可点选查看。P95 是 383 例训练网格中各对应顶点距均值的第 95 百分位。颜色表示相对距离，不能判断病变或缺陷。</p>
-</section>
-<section class="pairs">
-  <div class="section-title"><h2>舌面局部影响</h2><span id="origin" class="tag">示意图</span></div>
-  <div id="kinds" aria-label="对应点类型">
-    <button data-kind="marks" aria-pressed="true">齿痕</button>
-    <button data-kind="regions">五区</button>
-    <button data-kind="cracks">裂纹</button>
-    <button data-kind="probe">自由选点</button>
-  </div>
-  <div id="pairList"></div>
-  <div id="detail" aria-live="polite"></div>
-  <div class="pair-actions"><button id="flip">换一个样本</button><button id="remove" hidden>删除选中点</button><button id="savePairs">导出参数</button></div>
-  <p class="note" id="note">点选编号，查看遮挡前后的顶点变化。</p>
-  <div id="regional" hidden></div>
-  <button id="saveField" disabled>导出选中点的全网格响应</button>
 </section>
 </aside></div>
 <section class="results">
@@ -136,7 +150,7 @@
 </main>
 <dialog id="dialog">
 <form method="dialog"><button aria-label="关闭"><i data-icon="close"></i></button></form>
-<div class="eyebrow">METHODS / 04</div><h2>模型学到了什么？</h2>
+<div class="eyebrow">METHODS / 05</div><h2>模型学到了什么？</h2>
 <p>用 383 例 CT 网格学习 11 个结构的共同变化。舌面和平均全心的正面投影各分 4 行 6 列。每行从左到右为外缘、过渡、中央、中央、过渡、外缘。固定分区后，中央输入只能直接影响投影的中间一半，外缘只能直接影响外侧两个四分之一区域。中央不等同于室间隔。</p>
 <p>每格提取 12 个轮廓、纹理、裂纹及齿痕统计量。四个独立生成器按不同方向对齐，使用最优传输比较无配对舌照与 CT 的局部水平偏移分布。每格学习 32 个形状系数，按顶点平滑混合，加上同一组随机输入带来的变化，合成完整网格。</p>
 <h3>如何选择本图结果</h3>
@@ -153,8 +167,15 @@
 <h3>舌象识别测试</h3>
 <div id="metrics">正在读取评估结果…</div>
 <p>AUROC 衡量区分有无标注的能力，AP 为平均精确率。分数未经概率校准。不同数据集中可能有同一人的不同照片，也未验证随手拍或非舌象输入。</p>
+<h3>如何区分内移、外移和局部凹凸</h3>
+<p>在平均网格上，用相邻三角面的面积加权外法线作为正向。外侧按各个结构的表面定义，旋转镜头不改变结果。「内外位移」表示沿法线的分量。「局部凹凸」先减去网格上恰好隔两条边的一圈顶点的平均位移，再投影到同一法线。正值表示相对周围更凸，负值表示相对周围更凹。边界、非流形边或法线不可靠的点显示未定。</p>
+<p>「比均值」用生成位置减去均值位置。「保留点」用保留该特征的生成位置减去遮挡该特征后的生成位置。这两个量可能方向相反。小于 0.0005 mm 的绝对值显示为约零。小数位仅反映计算结果，不代表成像精度。局部凹凸描述相对形变，无法判定真实结构缺损。</p>
+<h3>如何读叠加图与逐点表</h3>
+<p>T 表示齿痕候选，C 表示中央暗线取样。先筛选舌体中间两列内的暗线骨架，按纵向四段各取至多一个代表点。C 编号可能属于同一条裂纹。自动检测可能漏检或重复，可在「齿痕」「中裂」中手动补标。各编号单独遮挡，保持方向、噪声和舌面分区不变。</p>
+<p>引线连接遮挡前后距离最大的网格顶点。邻面百分比是与该顶点相接的三角面总面积相对均值网格的变化。详情中还会给出遮挡后相对原生成结果的邻面变化。面积只描述这一小片表面，与心腔体积和组织厚度无直接换算关系。空心圈表示该顶点在平均心脏上的位置，实心点表示生成位置。标签给出该点所在结构。前后左右按照固定正面坐标描述，旋转后保持不变。虚线表示背向视角，内部结构可以单独查看。放大位移只改变显示，网格导出和数值始终按实际比例计算。</p>
+<p>「距均值」表示生成顶点距平均位置的距离。「遮挡后」表示遮去该点特征后，相对原生成顶点的位移。两列都以毫米为单位，仅反映一个模型顶点。多个点可落在同一结构，不能据此推断器官增大、损伤或因果关系。</p>
 <h3>怎么看热图</h3>
-<p>点击齿痕或裂纹编号，分别清零该点所在分区内附近的齿痕或裂纹特征。五区和自由选点会同时清零四种特征。保持随机数不变，两次完整生成结果的顶点距离决定热图颜色，红色表示本次变化最大。距离使用统计模型的毫米单位。</p>
+<p>点击齿痕或裂纹编号，分别清零该点所在分区内附近的齿痕或裂纹特征。五区和自由选点会同时清零四种特征。保持随机数不变，两次完整生成结果的顶点距离决定热图颜色，在距离模式下红色表示本次变化最大。叠加图的有符号模式用蓝色表示负向、红色表示正向，选点后按本次位移的最大绝对值设置色标。距离使用统计模型的毫米单位。</p>
 <p>标记可以重叠，点击列表可单独查看。虚线提示背向视角的点，内膜可通过半透明视图查看。滑块只影响网格显示和 OBJ 导出，数值与热图均按完整生成结果计算。下拉菜单能单独查看每个结构，OBJ 始终包含全部 11 个结构。</p>
 <p class="callout">训练时没有同一人的舌照与心脏影像。多个映射都可以满足训练目标，遮挡结果仅反映生成器行为，无法证明齿痕或其他舌象对应心脏缺陷。</p>
 <p>训练数据包含 TMC-Tongue、SM-Tongue、TonguExpert、Tongueset3、BioHit 和 Tongue2021。<a href="https://github.com/samsara59/Tongue2Heart/blob/main/THIRD_PARTY.md">数据来源与许可 ↗</a></p>

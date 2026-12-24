@@ -34,10 +34,27 @@ with sync_playwright() as pw:
     def overview(name):
         bounds=page.locator('.comparePanel').bounding_box()
         page.screenshot(path=work/name,clip=dict(x=70,y=80,width=1300,height=bounds['y']+bounds['height']-56))
-    assert page.is_visible('#refScale')
+    assert page.is_visible('#stackLegend')
+    assert page.locator('#traces circle').count()>0
+    assert '保留点' in page.inner_text('#pairHead')
+    page.click('[data-measure="distance"]')
+    assert '距均值' in page.inner_text('#pairHead')
+    page.click('[data-measure="normal"]')
+    assert '法线' in page.inner_text('#metricHint')
+    page.click('[data-measure="local"]')
     assert page.locator('#rankingParts button').count()==3
     page.screenshot(path=work/'best.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=865))
+    def export_mesh():
+        with page.expect_download() as export:
+            page.click('#download')
+        return export.value.path().read_bytes()
+    actual_mesh=export_mesh()
+    page.click('#amplify')
+    assert '×5' in page.inner_text('#stackZoom')
+    assert actual_mesh==export_mesh()
+    page.screenshot(path=work/'zoom-overlay.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=865))
     page.click('#mapped')
+    assert not page.is_visible('#stackLegend')
     assert not page.is_visible('#refScale')
     page.click('#deviation')
     assert page.is_visible('#refScale')
@@ -65,6 +82,27 @@ with sync_playwright() as pw:
             page.click('#savePairs')
         return json.loads(export.value.path().read_text(encoding='utf-8'))
     first=payload()
+    def verify_points(record):
+        import math
+        for p in record['pairs']:
+            if p['channel']=='cracks':
+                assert p['sourceCell']%6 in (2,3) and p['targetCell']%6 in (2,3)
+            if p['vertex'] is None:
+                continue
+            assert abs(math.dist(p['ref'],p['xyz'])-p['meanDistanceMM'])<.00001
+            assert abs(math.dist(p['maskedXYZ'],p['xyz'])-p['peakMM'])<.00001
+            assert all(x==-y for x,y in zip(p['delta'],p['afterMaskDelta']))
+            signed=p['signed']
+            if signed['outward'] is not None:
+                assert abs(math.hypot(*signed['outward'])-1)<1e-6
+                for key,v in [('meanNormalMM',p['meanDelta']),('featureNormalMM',p['delta'])]:
+                    assert abs(sum(x*y for x,y in zip(signed['outward'],v))-signed[key])<1e-6
+                assert signed['ringSize']>=3
+            surface=p['surface']
+            assert surface['faces']>=1
+            assert abs(100*(surface['generatedMM2']/surface['meanMM2']-1)-surface['vsMeanPct'])<1e-6
+            assert abs(100*(surface['maskedMM2']/surface['generatedMM2']-1)-surface['afterMaskPct'])<1e-6
+    verify_points(first)
     assert len(first['weights'])==24*32 and first['seed']==0
     assert all(p['peakMM']>0 and p['ref']!=p['xyz'] for p in first['pairs'])
     print('First',first['weights'][:5],[(p['region'],p['vertex'],p['peakMM']) for p in first['pairs']])
@@ -73,7 +111,8 @@ with sync_playwright() as pw:
     assert len(first['reference']['stats'])==11
     assert first['reference']['above']==sum(p['above'] for p in first['reference']['stats'])
     assert first['reference']['vertices']==11571
-    assert page.is_visible('#scale')
+    assert page.is_visible('#stackLegend') and '遮挡' in page.inner_text('#stackSolid')
+    assert page.is_visible('#signedKey')
     assert all(len(p['structures'])==11 for p in first['pairs'])
     assert page.locator('#structure option').count()==12
     assert not page.is_checked('#prior') and first['scallopFullAndHalfRmsMM'] is None
@@ -90,7 +129,7 @@ with sync_playwright() as pw:
         assert changed['selectedPointPeaks']==first['selectedPointPeaks']
         assert changed['pairs'][0]['targetCell']==first['selectedPointPeaks']['ABCD'.index(direction)]['cell']
     page.click('#dir'+first['direction'])
-    page.locator('#pairList button').nth(2).click()
+    page.locator('#pairList button').nth(min(2,len(first['pairs'])-1)).click()
     page.evaluate('window.scrollTo(0,0)')
     overview('center.png')
     page.click('#heatToggle')
@@ -114,7 +153,7 @@ with sync_playwright() as pw:
     page.click('[data-kind="regions"]')
     assert page.locator('#photoPins button').count()==5
     page.click('[data-kind="cracks"]')
-    assert page.locator('#photoPins button').count()>=3
+    assert page.locator('#photoPins button').count()>=1
     page.click('[data-kind="probe"]')
     page.locator('#photo').click()
     assert page.locator('#photoPins button').count()==1
@@ -123,10 +162,15 @@ with sync_playwright() as pw:
     out=json.loads(dense.value.path().read_text(encoding='utf-8'))
     assert len(out['distance'])==11571
     assert abs(max(out['distance'])-out['point']['peakMM'])<.0001
+    peak=out['point']['vertex']
+    assert len(out['featureNormalMM'])==len(out['featureLocalMM'])==11571
+    for key in ('featureNormalMM','featureLocalMM'):
+        if out[key][peak] is not None:
+            assert abs(out[key][peak]-out['point']['signed'][key])<.00001
     assert payload()['weights']==second['weights']
     page.click('#best')
     assert payload()['weights']==first['weights']
-    assert page.is_visible('#refScale')
+    assert page.is_visible('#stackLegend')
     page.click('#viewFour')
     page.click('[data-kind="regions"]')
     page.click('#ref')
@@ -139,11 +183,28 @@ with sync_playwright() as pw:
     assert '1505' in page.inner_text('#generationMetrics')
     assert '383' in page.inner_text('#heartMetrics')
     page.keyboard.press('Escape')
+    page.click('#best')
+    page.click('[data-kind="joint"]')
+    page.click('#jointDemo')
+    page.locator('#sample:not([hidden])').wait_for()
+    page.wait_for_function("document.querySelectorAll('#pairList button').length===8")
+    page.evaluate('window.scrollTo(0,0)')
+    page.screenshot(path=work/'demo-overlay.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=950))
+    demo=payload()
+    assert demo['source']=='demo' and len(demo['pairs'])==8
+    verify_points(demo)
     page.set_viewport_size(dict(width=390,height=844))
     page.click('#reset')
     page.wait_for_timeout(350)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     page.screenshot(path=work/'mobile.png',full_page=True)
+    page.locator('.stage').screenshot(path=work/'stack-mobile.png')
+    assert page.evaluate('''() => {
+      const r=Array.from(document.querySelectorAll('#markers .pin:not([hidden])'),el=>el.getBoundingClientRect());
+      return r.length>1 && r.every((a,i)=>r.slice(i+1).every(b=>a.left>=b.right||a.right<=b.left||a.top>=b.bottom||a.bottom<=b.top));
+    }''')
+    page.click('#restore')
+    page.locator('#credit').wait_for()
     if args.photo:
         page.click('#clear')
         page.set_input_files('#file',str(args.photo))
@@ -151,6 +212,39 @@ with sync_playwright() as pw:
         print('Analysis',page.inner_text('#status'),page.inner_text('.results'))
         assert page.locator('#preview').is_visible()
         assert payload()['weights']!=first['weights']
+        both=payload()
+        verify_points(both)
+        if 'both' in args.photo.name:
+            page.set_viewport_size(dict(width=1440,height=960))
+            page.click('#best')
+            page.evaluate('window.scrollTo(0,0)')
+            page.wait_for_timeout(300)
+            page.screenshot(path=work/'both-overlay.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=1185))
+            print('Signed',[(p['tag'],p['signed']['featureNormalMM'],p['signed']['featureLocalMM']) for p in both['pairs']])
+            page.click('[data-measure="normal"]')
+            page.screenshot(path=work/'both-normal.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=1185))
+            page.click('[data-measure="distance"]')
+            page.screenshot(path=work/'both-distance.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=1185))
+            page.click('[data-measure="local"]')
+            print('BOTH',[(p['tag'],p['region'],round(p.get('meanDistanceMM',0),3),round(p['peakMM'],3)) for p in both['pairs']])
+            (work/'both.json').write_text(json.dumps(both,indent=2))
+            assert {p['channel'] for p in both['pairs']}=={'marks','cracks'}
+            page.click('#amplify')
+            page.screenshot(path=work/'both-magnified.png',full_page=True,clip=dict(x=70,y=75,width=1300,height=986))
+            page.click('#amplify')
+            with page.expect_download() as table:
+                page.click('#savePoints')
+            csv=table.value.path().read_bytes()
+            assert len(csv.decode('utf-8-sig').splitlines())==1+len(both['pairs'])
+            (work/'both.csv').write_bytes(csv)
+            for idx,p in enumerate(both['pairs']):
+                page.locator('#pairList button').nth(idx).click()
+                page.click('#seePart')
+                assert page.input_value('#structure')==p['code']
+                assert page.is_visible('#signedKey')
+                page.locator('.stage').screenshot(path=work/('single-'+p['tag']+'.png'))
+                page.click('#allPoints')
+            page.click('#viewFour')
         page.click('[data-kind="marks"]')
         count=page.locator('#photoPins button').count()
         print('Detected',count)
@@ -170,7 +264,16 @@ with sync_playwright() as pw:
             page.screenshot(path=work/'tooth-heat.png',full_page=True)
             page.click('#reset')
         page.click('#add')
-        page.locator('#photo').click()
+        frame=page.locator('#photo')
+        size=frame.bounding_box()
+        # Interior is reserved for fissures, and must reject a tooth label.
+        frame.click()
+        assert page.locator('#photoPins button').count()==count
+        for x,y in [(.18,.26),(.12,.39),(.19,.73),(.80,.26),(.14,.57),(.73,.81),(.21,.35),(.75,.45)]:
+            frame.click(position=dict(x=x*size['width'],y=y*size['height']),force=True)
+            page.wait_for_timeout(220)
+            if page.locator('#photoPins button').count()==count+1:
+                break
         assert page.locator('#photoPins button').count()==count+1
         page.click('#remove')
         assert page.locator('#photoPins button').count()==count

@@ -1,3 +1,6 @@
+import {describePin} from './point-report.js';
+import {normalStudy} from './signed.js';
+import {meanLayer,drawLeaders} from './superpose.js';
 import * as T from './vendor/three.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
@@ -60,6 +63,24 @@ function wholeHeart(buffer,chart){
     for(let j=0;j<mean.length;j++)sq+=(mean[j]+delta[j]-center[j%3])**2;
     return Math.sqrt(sq/n);
   }
+  // Compare the same one-ring of faces in all three geometries. This is a
+  // local surface measurement, independent of pose and display magnification.
+  const incident=Array.from({length:n},()=>[]);
+  for(let i=0;i<faces.length;i++)incident[faces[i]].push(i-i%3);
+  function surfaceChange(vertex,full,delta){
+    const point=(id,field,subtract)=>new T.Vector3().fromArray(mean,3*id)
+      .add(field?new T.Vector3().fromArray(field,3*id):new T.Vector3())
+      .sub(subtract?new T.Vector3().fromArray(subtract,3*id):new T.Vector3());
+    const area=(field,subtract)=>incident[vertex].reduce((sum,f)=>{
+      const [a,b,c]=[0,1,2].map(k=>point(faces[f+k],field,subtract));
+      return sum+b.sub(a).cross(c.sub(a)).length()/2;
+    },0);
+    const meanMM2=area(),generatedMM2=area(full),maskedMM2=area(full,delta);
+    return {faces:incident[vertex].length,meanMM2,generatedMM2,maskedMM2,
+      vsMeanPct:meanMM2>1e-8?100*(generatedMM2/meanMM2-1):null,
+      afterMaskPct:generatedMM2>1e-8?100*(maskedMM2/generatedMM2-1):null};
+  }
+  const study=normalStudy(mean,faces);
   function explain(result){
     const full=result.field??displacement(result.weights);
     result.radii=result.half?[radius(full),radius(displacement(result.half))]:null;
@@ -82,12 +103,15 @@ function wholeHeart(buffer,chart){
       }
       for(const r of stats)r.meanMM/=r.vertices;
       const group=labels[vertex];
-      return {...base,region:names[group],code:codes[group],structures:stats,ref:coordinates(mean,vertex),delta:coordinates(delta,vertex),
-        xyz:coordinates(full,vertex).map((v,i)=>v+mean[3*vertex+i]),map};
+      const ref=coordinates(mean,vertex),meanDelta=coordinates(full,vertex),change=coordinates(delta,vertex);
+      const xyz=meanDelta.map((v,i)=>v+ref[i]);
+      return {...base,signed:study.measure(vertex,full,delta),effect:delta,region:names[group],code:codes[group],structures:stats,ref,xyz,
+        meanDelta,meanDistanceMM:Math.hypot(...meanDelta),delta:change,surface:surfaceChange(vertex,full,delta),
+        afterMaskDelta:change.map(v=>-v),maskedXYZ:xyz.map((v,i)=>v-change[i]),map};
     });
     return {probes,full};
   }
-  return {n,mean,colors,mesh,explain,ranges,labels,displacement};
+  return {n,mean,colors,mesh,explain,ranges,labels,displacement,study};
 }
 
 export async function createViewer(canvas,select){
@@ -106,7 +130,7 @@ export async function createViewer(canvas,select){
     if(!response.ok)throw Error('无法加载全心模型。');
     return response.arrayBuffer();
   }));
-  const {mesh,mean,colors,explain,n,ranges,labels,displacement}=wholeHeart(...buffers);
+  const {mesh,mean,colors,explain,n,ranges,labels,displacement,study}=wholeHeart(...buffers);
   const p95=new Float32Array(buffers[2]);
   if(p95.length!==n||!p95.every(v=>v>0))throw Error('参考分布不完整。');
   function deviation(field){
@@ -189,13 +213,15 @@ export async function createViewer(canvas,select){
   const isolate=document.getElementById('structure');
   names.forEach((name,i)=>isolate.add(new Option(name,codes[i])));
   let group=-1;
-  let state,previous,active=-1,amount=1,heat=false;
+  const drawMean=meanLayer(mesh,renderer,camera),traces=document.getElementById('traces');
+  let state,previous,active=-1,amount=1,heat=false,stacked=false,displayScale=1;
   const layer=document.getElementById('markers');
   const pos=mesh.geometry.attributes.position;
   const world=i=>new T.Vector3().fromBufferAttribute(pos,i).multiplyScalar(SCALE);
   function render(){
     renderer.render(scene,camera);
     if(!state)return;
+    if(stacked)drawMean();
     const points=[],w=layer.clientWidth,h=layer.clientHeight;
     for(const [i,a] of state.probes.entries()){
       const pin=layer.children[i];
@@ -203,11 +229,13 @@ export async function createViewer(canvas,select){
       if(pin.hidden)continue;
       const v=world(a.vertex),pt=v.clone().project(camera);
       const u=(pt.x+1)*w/2,vv=(1-pt.y)*h/2;
-      points.push({pin,x:u,y:vv,u,v:vv});
+      const ref=new T.Vector3().fromArray(a.ref).multiplyScalar(SCALE).project(camera);
+      points.push({pin,x:u,y:vv,u,v:vv,mu:(ref.x+1)*w/2,mv:(1-ref.y)*h/2});
       pin.hidden=Math.abs(pt.x)>.97||Math.abs(pt.y)>.97;
       pin.classList.toggle('rear',v.dot(camera.position)<0);
       pin.setAttribute('aria-pressed',String(active===i));
     }
+    if(stacked){drawLeaders(traces,points,w,h);return;}
     // Separate labels in screen space only. Leaders end on exact peak vertices.
     const gap=w<480?29:37;
     for(let step=0;step<20;step++)for(const [i,a] of points.entries()){
@@ -248,8 +276,13 @@ export async function createViewer(canvas,select){
     renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();render();
   };
   new ResizeObserver(resize).observe(canvas);resize();reset();
-  function update(result,strength,wire,cut,index,highlight){
+  function update(result,strength,wire,cut,index,highlight,superpose,amplify,mode){
     active=index;amount=strength;
+    stacked=superpose&&amount===1;
+    displayScale=stacked&&amplify?5:1;
+    traces.hidden=!stacked;
+    if(!stacked)traces.replaceChildren();
+    layer.classList.toggle('labeled',stacked);
     if(previous!==result){
       previous=result;
       state=explain(result);
@@ -257,15 +290,35 @@ export async function createViewer(canvas,select){
       result.reference=state.deviation.summary;
       layer.replaceChildren(...state.probes.map((a,i)=>{
         const b=document.createElement('button');
-        b.className='pin';b.textContent=a.id;b.title=a.zone+' · '+a.region;
+        b.className='pin';b.dataset.channel=a.channel||'other';
+        const badge=document.createElement('b'),name=document.createElement('strong'),value=document.createElement('small');
+        badge.textContent=a.tag||a.id;name.textContent=a.region;
+        b.append(badge,name,value,document.createElement('small'));
         b.onclick=()=>select(i);return b;
       }));
     }
+    state.probes.forEach((p,i)=>describePin(layer.children[i],p,mode));
     const g=mesh.geometry,attr=g.attributes.color;
     const selected=state.probes[active];
     heat=!!(amount&&selected?.map);
     attr.array.set(colors);
-    if(heat){
+    if(stacked&&!heat){
+      const body=new T.Color(0xe4795c);
+      for(let i=0;i<n;i++)body.toArray(attr.array,3*i);
+    }
+    const signedHeat=heat&&stacked&&mode!=='distance';
+    const key=document.getElementById('signedKey');
+    key.hidden=!signedHeat;
+    if(signedHeat){
+      const {values,limit}=study.map(selected.effect,mode==='local');
+      const neutral=new T.Color(0xecebe4),cold=new T.Color(0x1854bd),hot=new T.Color(0xd63117),tmp=new T.Color();
+      for(let i=0;i<n;i++){
+        const v=values[i]||0;
+        tmp.copy(neutral).lerp(v<0?cold:hot,Math.abs(v)/(limit||1)).toArray(attr.array,3*i);
+      }
+      const label=limit<.0005?'<0.001':limit.toFixed(3);
+      key.textContent=(mode==='local'?'蓝凹 · 红凸':'蓝内移 · 红外移')+'　±'+label+' mm';
+    }else if(heat){
       const cool=new T.Color(0x36648c),warm=new T.Color(0xffd354),hot=new T.Color(0xd53e27);
       const tmp=new T.Color();
       for(let i=0;i<n;i++){
@@ -274,7 +327,7 @@ export async function createViewer(canvas,select){
         tmp.toArray(attr.array,i*3);
       }
     }
-    const reference=highlight&&!heat&&amount===1;
+    const reference=highlight&&!heat&&!stacked&&amount===1;
     if(reference){
       const low=new T.Color(0x31557c),middle=new T.Color(0x4cbaa9),high=new T.Color(0xffce64);
       const above=new T.Color(0xd65833),tmp=new T.Color();
@@ -288,16 +341,20 @@ export async function createViewer(canvas,select){
     }
     layer.hidden=reference;
     document.getElementById('refScale').hidden=!reference;
-    document.querySelector('.legend').hidden=heat||reference;
-    document.getElementById('scale').hidden=!heat;
+    document.querySelector('.legend').hidden=heat||reference||stacked;
+    document.getElementById('scale').hidden=!heat||stacked;
+    document.getElementById('stackLegend').hidden=!stacked;
+    document.getElementById('stackSolid').textContent=heat?'遮挡对照':'生成面';
+    document.getElementById('stackZoom').textContent=displayScale===1?'实际比例':'位移显示 ×5';
+    document.getElementById('stackZoom').classList.toggle('zoomed',displayScale!==1);
     attr.needsUpdate=true;
-    for(let i=0;i<mean.length;i++)pos.array[i]=mean[i]+amount*state.full[i];
+    for(let i=0;i<mean.length;i++)pos.array[i]=mean[i]+amount*displayScale*state.full[i];
     pos.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
     mesh.material.wireframe=wire;
     mesh.material.transparent=cut;mesh.material.opacity=cut ? .29 : 1;
     mesh.material.depthWrite=!cut;
     render();
-    return state.probes.map(({map,...a})=>a);
+    return state.probes.map(({map,effect,...a})=>a);
   }
   function focus(i){
     const a=state?.probes[i];
@@ -312,7 +369,8 @@ export async function createViewer(canvas,select){
     const lines=['# Tongue2Heart - synthetic whole heart, centered mm, blend '+amount,
       '# OpenHeart-SSM | https://github.com/BraveDistribution/openheart-ssm | MIT',
       '# Copyright (c) 2026 Matej Gazda, Technical University of Kosice'];
-    const p=pos.array,f=mesh.geometry.index.array;
+    // The magnification control is a display aid only.
+    const p=mean.map((v,i)=>v+amount*state.full[i]),f=mesh.geometry.index.array;
     for(let i=0;i<p.length;i+=3)lines.push('v '+p[i].toFixed(6)+' '+p[i+1].toFixed(6)+' '+p[i+2].toFixed(6));
     for(const [k,{first,count}] of ranges.entries()){
       lines.push('o '+codes[k]);
@@ -321,6 +379,8 @@ export async function createViewer(canvas,select){
     return lines.join('\n');
   }
   return {reset,update,obj,focus,compare,
+    signedMaps:()=>({normal:study.map(state.probes[active].effect,false).values,
+      local:study.map(state.probes[active].effect,true).values}),
     heatmap:()=>state.probes[active]?.map?.map(Math.sqrt),
     zoom(factor){
       const d=camera.position.sub(controls.target);
