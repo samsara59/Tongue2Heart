@@ -80,6 +80,10 @@ export function explainPoint(el,p){
   line('strong',(p.tag||p.id)+' · '+p.zone+' → '+p.region+' · 顶点 '+p.vertex);
   line('div','保留该点与遮挡相比（mm）');
   line('div',signed(p.signed.featureNormalMM,'normal')+' · 相对周围 '+signed(p.signed.featureLocalMM,'local'));
+  if(p.smoothness){
+    const s=p.smoothness;
+    line('div','中部平均夹角 · 遮挡 '+s.maskedDeg.toFixed(4)+'° → 保留 '+s.keptDeg.toFixed(4)+'°');
+  }
   line('div','均值 → 生成　'+components(p.meanDelta)+' mm');
   line('div','生成 → 遮挡　'+components(p.afterMaskDelta)+' mm');
   line('div','邻接 '+p.surface.faces+' 个三角面 · 相比均值 '+percent(p.surface.vsMeanPct)+' · 遮挡后 '+percent(p.surface.afterMaskPct));
@@ -89,12 +93,12 @@ export function pointsCSV(result,pairs){
   const lines=[['方向','随机种子','编号','位置','来源','舌面横坐标比例','舌面纵坐标比例','峰值结构','顶点编号',
     '距均值mm','均值到生成X','均值到生成Y','均值到生成Z','遮挡位移mm','生成到遮挡X','生成到遮挡Y','生成到遮挡Z',
     '邻接面数','均值面积mm²','生成面积mm²','遮挡后面积mm²','生成相对均值面积变化%','遮挡后相对生成面积变化%',
-    '生成相比均值法向mm','保留点相比遮挡法向mm','生成相比均值局部凹凸mm','保留点相比遮挡局部凹凸mm','二环顶点数']];
+    '生成相比均值法向mm','保留点相比遮挡法向mm','生成相比均值局部凹凸mm','保留点相比遮挡局部凹凸mm','二环顶点数','中部比较边数','中部遮挡夹角°','中部保留夹角°','中部平均转角差°']];
   for(const p of pairs){
     lines.push([result.direction,result.seed,p.tag||p.id,p.zone,p.source,p.u,p.v,p.region,p.vertex,
       p.meanDistanceMM,...(p.meanDelta||['','','']),p.peakMM,...(p.afterMaskDelta||['','','']),
       p.surface?.faces,p.surface?.meanMM2,p.surface?.generatedMM2,p.surface?.maskedMM2,p.surface?.vsMeanPct,p.surface?.afterMaskPct,
-      p.signed?.meanNormalMM,p.signed?.featureNormalMM,p.signed?.meanLocalMM,p.signed?.featureLocalMM,p.signed?.ringSize]);
+      p.signed?.meanNormalMM,p.signed?.featureNormalMM,p.signed?.meanLocalMM,p.signed?.featureLocalMM,p.signed?.ringSize,p.smoothness?.edges,p.smoothness?.maskedDeg,p.smoothness?.keptDeg,p.smoothness?.changeDeg]);
   }
   return '\uFEFF'+lines.map(row=>row.join(',')).join('\r\n');
 }

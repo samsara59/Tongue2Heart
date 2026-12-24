@@ -146,12 +146,18 @@ export function localFeatures(maps,cells=layout(maps)){
 export async function generate(input,marks,kind,seed,compare){
   model ||= createSession('directions');
   const {ort,session}=await model;
-  const n=marks.length+1+Number(compare)+Number(!!seed),local=new Float32Array(n*288),noise=new Float32Array(n*4);
+  const central=marks.some(m=>m.channel==='cracks')?input.maps.slice():null;
+  const combined=1+marks.length+Number(compare);
+  const n=combined+Number(!!central)+Number(!!seed),local=new Float32Array(n*288),noise=new Float32Array(n*4);
   const draw=sample(seed),cells=[];
   local.set(localFeatures(input.maps,input.cells));
   for(let i=0;i<n;i++)noise.set(draw,4*i);
   for(const [i,m] of marks.entries()){
     const {cell,patch}=input.ablate(m,m.channel||kind);
+    if(m.channel==='cracks'){
+      // Joint ablation uses the union, even when several sampled patches overlap.
+      for(let j=2*A;j<3*A;j++)if(patch[j]===0)central[j]=0;
+    }
     cells.push(cell);local.set(localFeatures(patch,input.cells),(i+1)*288);
   }
   if(compare){
@@ -159,6 +165,7 @@ export async function generate(input,marks,kind,seed,compare){
     for(let i=3*A;i<4*A;i++)m[i]*=.5;
     local.set(localFeatures(m,input.cells),(marks.length+1)*288);
   }
+  if(central)local.set(localFeatures(central,input.cells),combined*288);
   // Choose the direction once on the zero-noise input, also when resampling.
   if(seed){
     local.copyWithin((n-1)*288,0,288);noise.fill(0,(n-1)*4);
@@ -171,7 +178,7 @@ export async function generate(input,marks,kind,seed,compare){
     const get=i=>w.slice((i*4+d)*size,(i*4+d+1)*size);
     const rmse=result.rmse.data[(seed?n-1:0)*4+d];
     if(!Number.isFinite(rmse))throw Error('方向评分异常。');
-    return {direction,seed,rmse,weights:get(0),half:compare?get(marks.length+1):null,
+    return {direction,seed,rmse,weights:get(0),withoutCracks:central?get(combined):null,half:compare?get(marks.length+1):null,
       variants:marks.map((m,i)=>{
         const source=cells[i],y=Math.floor(source/6),x=source%6;
         return {...m,sourceCell:source,targetCell:(d%2?3-y:y)*6+(d>=2?5-x:x),altered:get(i+1)};
