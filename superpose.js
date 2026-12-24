@@ -13,7 +13,8 @@ export function meanLayer(mesh,renderer,camera){
   }));
   depth.scale.copy(mesh.scale);lines.scale.copy(mesh.scale);
   scene.add(depth,lines);
-  return ()=>{
+  return (opacity=.40)=>{
+    lines.material.opacity=opacity;
     const {start,count}=mesh.geometry.drawRange;
     geometry.setDrawRange(start,count);
     renderer.autoClear=false;
