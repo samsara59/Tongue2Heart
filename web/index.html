@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f7f6">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Tongue2Heart · 舌象与心脏几何实验</title>
+<link rel="icon" href="./logo.svg"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./points.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><img width="35" height="35" src="./logo.svg" alt="">Tongue<span>2</span>Heart</div>
+  <nav><button id="about"><i data-icon="book"></i>方法与结果</button>
+  <a href="https://github.com/samsara59/Tongue2Heart" target="_blank" rel="noopener noreferrer"><i data-icon="git"></i>GitHub<i data-icon="arrow"></i></a></nav>
+</div></header>
+<main class="wrap">
+<div class="intro"><div><div class="eyebrow">RESEARCH PROTOTYPE <span>/</span> 01</div>
+<h1>从舌象到三维心脏</h1>
+<p>点击编号，对照每个齿痕候选与三维模板的模拟内凹。对应位置由规则指定，不能据此判断真实心脏缺陷。</p></div>
+</div>
+<div class="workspace">
+<section class="stage" aria-label="三维心脏交互视图">
+  <div class="grid"></div><div class="shadow"></div>
+  <canvas id="scene" aria-label="可旋转和缩放的心脏网格"></canvas>
+  <div id="markers"></div>
+  <div class="top"><div class="modes">
+    <button id="ref" aria-pressed="false">原始模板</button><button id="mapped" aria-pressed="true">模拟形变</button>
+  </div><button id="download" class="outline" disabled><i data-icon="save"></i>导出 OBJ</button></div>
+  <div id="loading" role="status">加载心脏模板…</div>
+  <div class="views">
+    <button id="wire" title="切换线框" aria-label="切换线框" aria-pressed="false"><i data-icon="mesh"></i></button>
+    <button id="cut" title="隐藏或显示右心室" aria-label="隐藏或显示右心室" aria-pressed="false"><i data-icon="layers"></i></button><hr>
+    <button id="plus" title="放大" aria-label="放大"><i data-icon="plus"></i></button>
+    <button id="minus" title="缩小" aria-label="缩小"><i data-icon="minus"></i></button>
+    <button id="reset" title="复位视角" aria-label="复位视角"><i data-icon="reset"></i></button>
+  </div>
+  <div class="legend"><span>左心室</span><span>右心室</span><span>左心房</span><span>右心房</span></div>
+  <div class="guidance"><i data-icon="move"></i>拖动旋转 · 滚轮或双指缩放</div>
+  <div class="strength"><label for="strength">形变强度</label><input type="range" id="strength" min="0" max="100" value="75"><output id="amount" for="strength">75%</output></div>
+</section>
+<aside>
+<section class="input">
+  <div class="section-title"><h2>舌象输入</h2><span class="privacy"><i data-icon="lock"></i>浏览器本地处理</span></div>
+  <input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+  <div id="sample">
+    <svg viewBox="0 0 200 200" aria-label="手设舌缘齿痕示例" role="img">
+      <defs><radialGradient id="t"><stop stop-color="#f5cfbf"/><stop offset="1" stop-color="#e08d81"/></radialGradient></defs>
+      <path d="M42 33Q100 -3 158 33Q165 50 158 72Q170 107 144 146Q135 185 100 187Q56 186 48 124Q33 87 44 56Q40 48 42 33Z" fill="url(#t)" stroke="#bd7069" stroke-width="2"/>
+      <path d="M100 30Q106 61 98 81L101 112L93 137M100 67L78 53M101 103L119 82M94 136L110 148" fill="none" stroke="#b96761" opacity=".65" stroke-linecap="round" stroke-width="3"/>
+    </svg>
+    <div id="samplePins" class="pins"></div>
+  </div>
+  <button class="drop" id="pick"><i data-icon="image"></i><b>选择舌象照片</b><span>或拖到这里</span></button>
+  <div id="preview" hidden><div id="frame"><canvas id="photo"></canvas><div id="photoPins" class="pins"></div></div>
+    <div class="actions"><button id="overlay" aria-pressed="true">隐藏标注</button><button id="add">补标齿痕</button><button id="replace">换一张</button><button id="clear">清除</button></div>
+  </div>
+  <p class="status" id="status" role="status" hidden></p>
+</section>
+<section class="pairs">
+  <div class="section-title"><h2>齿痕空间对应</h2><span id="origin" class="tag">手设示例</span></div>
+  <div id="pairList"></div>
+  <div id="detail" aria-live="polite"></div>
+  <div class="pair-actions"><button id="flip">左右互换</button><button id="remove" hidden>删除选中点</button><button id="savePairs">导出坐标</button></div>
+  <p class="note">每点内凹量以模板高度为基准。编号只表示模拟对应，不代表病变。</p>
+</section>
+</aside></div>
+<section class="results">
+  <div class="section-title"><h2>四项舌面特征</h2><span class="tag" id="tag">示例参数</span></div>
+  <div class="row"><i data-icon="outline"></i><div><b>整体轮廓</b><small>舌体宽高比</small></div><strong id="ratio">—</strong></div>
+  <div class="row"><i data-icon="scallop"></i><div><b>边缘齿痕</b><small>图像识别分数</small></div><strong id="scallop">—</strong></div>
+  <div class="row"><i data-icon="crack"></i><div><b>中部裂纹</b><small id="branch">图像识别分数</small></div><strong id="fissure">—</strong></div>
+  <div class="row"><i data-icon="dots"></i><div><b>内部纹理</b><small>局部灰度对比度</small></div><strong id="texture">—</strong></div>
+  <p id="hint">当前为手设示例。选择照片后，模型会在本机提取特征并更新网格。</p>
+</section>
+<footer><span>心脏模板来自 <a href="https://doi.org/10.48539/HBM564.WKNG.249">HuBMAP · Browne & Schlehlein, 2024</a>，已重新着色与形变 · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span><span>研究演示 · 限非商业使用</span></footer>
+</main>
+<dialog id="dialog">
+<form method="dialog"><button aria-label="关闭"><i data-icon="close"></i></button></form>
+<div class="eyebrow">METHODS / 01</div><h2>模型学到了什么？</h2>
+<p>MobileNetV3-Small 通过两套公开舌象数据微调，识别裂纹、齿痕并估计舌体轮廓。模型直接读取完整照片，照片只在当前页面内处理。</p>
+<h3>留出测试集表现</h3>
+<div id="metrics">正在读取评估结果…</div>
+<p>AUROC 衡量区分有无标注的能力，AP 为平均精确率。分数未经概率校准。不同数据集中可能有同一人的不同照片，也未验证随手拍或非舌象输入。</p>
+<h3>三维形变规则</h3>
+<p>图左侧默认指向模板右侧，图右侧指向模板左侧，镜像照片可互换。舌体从上到下的前 40% 对应心房，其余对应心室。每个点锁定一个外侧顶点，独立产生平滑内凹。此规则是可更改的演示假设。点选编号会转向对应区域，虚线编号提示背向视角的点。</p>
+<p>候选来自齿痕响应和轮廓凹度，可能漏检或重复。整体宽高比控制拉伸，纹理调节倾斜和厚度。裂纹响应区内的暗线经细化后得到候选分叉和连通分量，参与扭转。框标注无法验证这些细线，心脏网格连接关系保持不变。</p>
+<p class="callout">缺少同一人的舌象与心脏影像配对，三维变化由人为规则生成。切勿据此判断心脏健康或作出医疗决定。</p>
+<p>模型使用 TMC-Tongue 和 SM-Tongue 训练。<a href="https://github.com/samsara59/Tongue2Heart/blob/main/THIRD_PARTY.md">数据来源与许可 ↗</a></p>
+</dialog>
+<script type="module" src="./app.js"></script>
+</body></html>

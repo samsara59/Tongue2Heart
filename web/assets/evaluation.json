@@ -1,0 +1,28 @@
+{
+  "metrics": {
+    "auc": [
+      0.89331,
+      0.75255
+    ],
+    "ap": [
+      0.83965,
+      0.25962
+    ],
+    "peak_in_box": [
+      0.79144,
+      0.60465
+    ],
+    "dice": 0.96519
+  },
+  "counts": {
+    "tmc": 552,
+    "sm": 193,
+    "unreadable": 0,
+    "removed_equal_pixels": 24,
+    "positives": [
+      187,
+      43
+    ]
+  },
+  "selected_epoch": 6
+}

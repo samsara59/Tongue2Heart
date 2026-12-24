@@ -1,0 +1,32 @@
+{
+  "train": {
+    "tmc": 5399,
+    "sm": 1657,
+    "unreadable": 2,
+    "removed_equal_pixels": 260,
+    "positives": [
+      1303,
+      859
+    ]
+  },
+  "val": {
+    "tmc": 283,
+    "sm": 194,
+    "unreadable": 0,
+    "removed_equal_pixels": 310,
+    "positives": [
+      85,
+      51
+    ]
+  },
+  "test": {
+    "tmc": 552,
+    "sm": 193,
+    "unreadable": 0,
+    "removed_equal_pixels": 24,
+    "positives": [
+      187,
+      43
+    ]
+  }
+}
