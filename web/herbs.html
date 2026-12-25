@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>本草与心脏空间假设 · Tongue2Heart</title>
+<link rel="stylesheet" href="./herbs/layout.css">
+</head>
+<body>
+<header><div class="wrap top"><a class="brand" href="./">Tongue<span>2</span>Heart</a><nav><a href="#lab">四腔心脏</a><a href="#body">人体反应</a><a href="#tissue">炮制与分布</a><a href="#cells">心脏细胞</a><a href="#library">本草</a><a href="#methods">来源</a></nav></div></header>
+<main class="wrap">
+<section id="lab" class="title"><small>第二步　 /　 多任务联合训练</small>
+<h1>人体与器官的联合动态模型</h1>
+<p>五组数据共同更新全身与器官状态。每组保留自己的时间、单位和样本。紫线显示联合预测，橙线为独立模型。尚无人体中药配伍与心脏逐点随访的匹配证据。</p></section>
+<section class="bridge card"><div><small>同一套状态更新参数</small><b>初态与干预　→　全身状态　⇄　器官状态　→　局部观测</b></div>
+<div><small>公共数据覆盖</small><b id="coverage"></b></div>
+<div class="subnav"><a href="#validation">查看联合训练对照 ↓</a><a href="#points">检查心脏位置 ↓</a></div></section>
+<div class="lab">
+<section class="card view">
+<div class="viz">
+<div class="visTitle"><strong id="location">平均心脏</strong><button id="home">复位视角</button></div>
+<div class="visSub" id="pickInfo"></div>
+<canvas id="heart" aria-label="可旋转的平均心脏，点击表面定位结构"></canvas>
+<div id="meshError" hidden></div>
+<div class="gesture">拖动旋转　·　滚轮缩放　·　点击定位</div>
+</div>
+<div class="viewTools">
+<div class="line"><label>观察结构 <select id="organ"></select></label><label><input type="checkbox" id="isolate"> 单独显示</label></div>
+<div class="line"><p id="viewNote"></p><button class="link" id="lookUp">查此部位研究 ↗</button></div>
+</div></section>
+<section class="card">
+<div class="line filters"><h2 id="chamberTitle">四腔压力与容积</h2><label>留出模拟 <select id="case"></select></label></div>
+<div class="segments" id="chambers"></div>
+<div id="wave"></div>
+<p class="minor" id="waveNote"></p>
+<p class="minor">联合网络从 cardioEM 预测学习修正量，并把修正后的状态传入下一步。逐步曲线可能重叠。此处使用平均网格核对位置。<a href="./#experiment">前往首页，用舌象生成的心脏模拟损伤与配伍 ↗</a></p>
+</section>
+</div>
+<section class="card" id="points">
+<div class="line"><h2>从心脏顶点检查配伍证据</h2><label class="importFile">打开本地联合报告<input id="siteFile" type="file" accept=".json,application/json"></label></div>
+<p id="localNote" class="minor">点击上方网格检查位置。可读取本机训练产生的 private/world.json，文件只在当前浏览器解析。</p>
+<div id="localControls" hidden>
+<div class="line filters"><select id="block" aria-label="匹配位置"></select><select id="measure" aria-label="观测终点"></select><select id="contrast" aria-label="组合对照"></select><button id="forget" class="link">清除本地报告</button></div>
+<div id="localChart"></div></div>
+<p id="localStatus" class="note" role="status"></p>
+</section>
+<details class="card" id="validation"><summary>同样的网络，联合学习是否比独立学习更准？</summary>
+<div class="scroll"><table><thead><tr><th>留出任务</th><th>训练 / 验证 / 测试</th><th>联合训练</th><th>独立训练</th><th>切断回传</th><th>训练均值</th></tr></thead><tbody id="compareWorld"></tbody></table></div>
+<p id="validationNote" class="minor"></p></details>
+<section class="title" id="body"><small>01　/　人体观测与策略学习</small><h2>已知研究分组，预测随时间变化的心电反应</h2>
+<p>输入首次观测与研究分组，循环网络从上一步的预测继续推演。验证集在循环网络、保持初值和 QT 高斯过程之间选择。所有受试者按人划分。</p></section>
+<div class="bodygrid">
+<section class="card">
+<div class="line filters"><select aria-label="试验" id="trial"></select><select aria-label="研究分组" id="group"></select><select aria-label="心电指标" id="signal"></select></div>
+<div id="response"></div><p class="minor" id="respondNote"></p>
+<details id="exposures"><summary>同一组别的血浆暴露预测</summary><div id="exposure"></div><p class="minor">按各自训练集均值和标准差标准化，仅在有观测的时点比较。数值不能用来计算剂量。</p></details>
+</section>
+<section class="card"><h2>独立测试结果</h2><div id="accuracy"></div><div id="policy"></div></section>
+</div>
+<section class="title" id="tissue"><small>02　/　动物研究</small><h2>同一药材，不同加工方式</h2><p>延胡索研究的生品、醋制和酒制提取物及单体参照。每次隐藏一个成分与处理组合的五个器官，再由其余组合拟合。条形显示论文的组均值，圆点显示留出预测。</p></section>
+<div class="bodygrid">
+<section class="card"><div class="line filters"><select id="compound" aria-label="成分"></select><select id="metric" aria-label="组织指标"></select><select id="tissueOrgan" aria-label="组织"></select></div>
+<div id="profiles"></div><p class="minor" id="tissueNote"></p><details><summary>已知另外四个器官时，能否推断这个器官？</summary><div id="joint"></div><p class="minor" id="jointNote"></p></details></section>
+<section class="card"><h2>局部恢复、收敛包裹与引力</h2>
+<div class="evidenceRows"><p><b>A　恢复</b>缺少逐点缺损和对照随访。</p>
+<p><b>B　包裹</b>缺少结合量与释放曲线。</p>
+<p><b>C　引力</b>缺少相同条件下配伍前后的目标内外分布。</p></div>
+<p class="note">三项人体机制待验证。局部训练使用材料集合及实际观测，不指定每味药的角色。四组可分析加药差异，含空白的八组可进一步分解三味药各自的贡献。</p>
+</section></div>
+<section class="title"><h2>配伍后，组织变化能否用血浆变化解释？</h2>
+<p>比较兔的三七提取物组和三七提取物加冰片组。每个时点取两组各自的组织均值除以血浆均值，再算联合组相对单用组的倍数。大于 1 表示相对升高，小于 1 表示相对降低。这个对照不能证明引经机制或局部修复。</p></section>
+<div class="bodygrid">
+<section class="card"><div class="line filters"><select id="pairCompound" aria-label="配伍成分"></select><select id="pairTime" aria-label="采样时间"></select><select id="pairOrgan" aria-label="配伍组织"></select></div>
+<div id="pairValues"></div><p class="minor"><a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3626250/#tab5">三七与冰片研究表 5</a> · 兔组织组均值，CC BY 3.0。另见 <a href="https://pubmed.ncbi.nlm.nih.gov/41015802/">桔梗与荆芥大鼠研究</a>，后者只作参考。</p></section>
+<section class="card"><small>相对倍数　/　留一时点预测</small><div id="pairBars"></div></section>
+</div>
+<section id="cells" class="title"><small>03　/　图谱与靶点</small><h2>心脏细胞中的表达记录</h2><p>检查人心脏图谱公开笔记本中列出的 5 个基因及 6 种细胞状态。将 Drug2Cell 对应词条的靶点与这 5 个基因取交集。数据范围有限，空交集不能解释为无作用。</p></section>
+<section class="card"><div class="line filters"><label>基因 <select id="gene"></select></label><label>靶点核对 <select id="compoundTarget"></select></label></div><div class="bodygrid"><div id="cellbars"></div><div id="overlap"></div></div></section>
+<section class="title" id="library"><small>04　/　药材档案</small><h2>同一种植物，分部位、分加工方式查证</h2>
+<p>每个名称链接到自身资料。性按四气记，气味性状另列。归经、升降浮沉与引力分开，后者专指配伍中引药的设想。<a id="theory">术语出处 ↗</a></p></section>
+<div class="library">
+<section class="card choices">
+<input type="search" placeholder="检索药名、部位、归经或炮制" id="search" aria-label="检索药材">
+<label class="check"><input type="checkbox" id="reviewed"> 仅看含审核来源的档案</label>
+<div id="entries"></div></section>
+<section class="card" id="entry" aria-live="polite"></section>
+</div>
+<details class="card" id="allSources"><summary>全部条目与来源索引</summary>
+<p>“审核”指来源页标明国家中医药管理局名词术语相关项目审核的词条或问答。只适用于该原页所载的内容。古籍、机构科普、药材基原和模拟解释各自标注。本站整理未通过药师独立复核。未载毒性不等于安全。</p>
+<div class="scroll"><table><thead><tr><th>条目与基原</th><th>取用部位与处理</th><th>性味、归经与毒性</th><th>全部资料与原页</th></tr></thead><tbody id="index"></tbody></table></div>
+<button id="saveLibrary" class="link">下载带出处的本草资料 JSON</button>
+</details>
+<section class="title" id="evidence"><small>05　/　人体研究</small><h2>按研究实际测量的部位查文献</h2>
+<p>这里列的是特定制剂或联合方案测量过的指标。没有根据归经或虚拟分布推断哪个药能修复哪个点。研究与上面的实验相互独立。</p></section>
+<div class="line filters"><label>观察范围 <select id="region"></select></label><span id="studyCount"></span></div>
+<div id="papers"></div>
+<p class="note" id="atlas"></p>
+<section class="title" id="methods"><small>06　/　来源与复算</small><h2>公开模型和数据分别用在哪里</h2></section>
+<section class="card methods">
+<p>本页展示本地计算结果。两个心电队列各有 22 人，训练 13 人、验证 4 人、测试 5 人。每人同一次访视的重复记录按观测时刻取中位数。只按实际记录计算误差。强化学习的奖励是猜对被隐藏的研究组别。没有用治疗效果打分。</p>
+<p>人体数据来自 Johannesen 等的 <a href="https://physionet.org/content/ecgdmmld/1.0.0/">ECGDMMLD</a> 与 <a href="https://physionet.org/content/ecgrdvq/1.0.0/">ECGRDVQ</a>，依 <a href="https://opendatacommons.org/licenses/by/1-0/">ODC-By 1.0</a> 使用。多器官暴露为 <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6268586/">Molecules 原文表 2–4</a> 的大鼠数据（CC BY 3.0）。只展示组均值与模型输出。</p>
+<p>药物靶点用 <a href="https://github.com/Teichlab/drug2cell/blob/main/LICENSE">Drug2Cell 非商业研究许可</a> 下的本地字典作交集核查。图谱取自 <a href="https://github.com/Teichlab/HCA_Heart_ver2/blob/main/RNA/3_CCS_characterisation/CCS_IC-GPCR_DEGs-ExpGenes.ipynb">作者图谱分析笔记本</a>。几何参考为 <a href="https://github.com/BraveDistribution/openheart-ssm">OpenHeart-SSM</a>。</p>
+<div class="scroll"><table><thead><tr><th>建模层次</th><th>原论文</th><th>作者代码</th><th>本项目实际使用范围</th></tr></thead><tbody id="works"></tbody></table></div>
+<p>四腔数值模型采用 <a href="./vendor/cardioEM-4CH.LICENSE.txt">cardioEM-4CH · MIT 许可</a>。查看 <a href="https://github.com/samsara59/Tongue2Heart/blob/main/THIRD_PARTY.md">数据归属和许可说明</a>。</p>
+<button id="export" class="link">导出模型评估与来源校验值 JSON</button>
+</section>
+<footer>非商业研究演示　·　不提供处方、剂量或个体诊断　·　<a href="#lab">回到顶部 ↑</a></footer>
+</main>
+<script type="module" src="./herbs/app.js"></script>
+</body>
+</html>

@@ -107,3 +107,6 @@ aside{display:block}aside section{padding:18px}.input{border:none;border-bottom:
 .strength{bottom:10px;left:10px;right:10px;padding:10px 12px;gap:10px;font-size:13px}
 footer{flex-direction:column;align-items:start;font-size:11px}dialog{padding:22px}
 }
+.herbLink{color:var(--green);font-weight:650}
+@media(max-width:490px){.top nav,header nav{gap:9px}header .brand{font-size:16px}header .bar .brand img{display:none}header nav{font-size:11px}}
+@media(max-width:350px){header .bar{flex-wrap:wrap;justify-content:center;height:auto;padding:6px 0;gap:4px 15px}}
