@@ -7,21 +7,11 @@ import * as T from './vendor/three.js';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
 const SCALE=1/92;
-const codes=['LV','MYO','RV','LA','RA','AO','PA','LAA','PV','SVC','IVC'];
-const names=['左心室','心肌','右心室','左心房','右心房','主动脉','肺动脉','左心耳','肺静脉','上腔静脉','下腔静脉'];
+import {parts as codes,names,readHeart} from './anatomy.js';
 const palette=[0xb9413b,0xda5c4d,0x4a75a5,0xf1937c,0x86a8ca,0xca453a,0x538fa3,0xe98160,0xed8869,0x5288ae,0x5288ae];
 function wholeHeart(buffer,chart){
-  let offset=0;
-  function read(type,n){
-    const a=new type(buffer,offset,n);
-    offset+=a.byteLength;return a;
-  }
-  const [n,t,d,version]=read(Uint32Array,4);
-  if(n!==11571||t!==23080||d!==32||version!==3)throw Error('网格版本不匹配。');
-  const mean=read(Float32Array,3*n),faces=read(Uint32Array,3*t);
-  const scale=read(Float32Array,d),basis=read(Int16Array,3*n*d);
-  const labels=read(Uint8Array,n);
-  if(offset!==buffer.byteLength)throw Error('形状模型不完整。');
+  const {n,t,d,xyz:mean,index:faces,scale,basis,labels}=readHeart(buffer);
+  if(!basis)throw Error('形状模型不完整。');
   const colors=new Float32Array(3*n);
   const swatches=palette.map(c=>new T.Color(c));
   for(let i=0;i<n;i++)swatches[labels[i]].toArray(colors,3*i);
@@ -408,6 +398,7 @@ export async function createViewer(canvas,select){
     return lines.join('\n');
   }
   return {reset,update,obj,focus,compare,
+    generatedMesh:()=>({n,xyz:mean.map((v,i)=>v+state.full[i]),index:mesh.geometry.index.array,labels}),
     signedMaps:()=>({normal:study.map(state.probes[active].effect,false).values,
       local:study.map(state.probes[active].effect,true).values}),
     heatmap:()=>state.probes[active]?.map?.map(Math.sqrt),

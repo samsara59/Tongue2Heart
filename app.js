@@ -1,5 +1,6 @@
 import {samples,pointRow,explainPoint,pointsCSV} from './point-report.js';
 import { createViewer } from './heart.js';
+import { syncExperiment } from './experiment.js';
 import { analyze,paint } from './features.js';
 import { exampleMarks } from './landmarks.js';
 import { demo,generate,fissureSamples } from './generate.js';
@@ -293,6 +294,7 @@ async function refresh(){
     $('amplify').textContent=amplify?'恢复实际比例':'放大位移 ×5';
     const source=(data?.publicExample?'公开舌照':data?'本地舌照':'手绘示意')+' · '+result.direction+' 组 · '+sampling();
     pairs=viewer.update(result,generated?Number($('strength').value)/100:0,wire,cut,active,showReference,superpose,amplify,measure,source);
+    syncExperiment(result,viewer.generatedMesh,pairs,active,source);
     renderReference();
     const radii=result.radii;
     $('comparison').textContent=radii?'原始响应 '+radii[0].toFixed(2)+' mm · 减半后 '+radii[1].toFixed(2)+' mm · 差值 '+(radii[0]-radii[1]).toFixed(2)+' mm，方向未预设。':'保持其他输入不变，比较齿痕响应减半前后的全心尺度。';

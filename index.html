@@ -4,19 +4,21 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f6f7f6">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Tongue2Heart · 舌象条件下的三维全心模型生成</title>
+<title>Tongue2Heart · 舌象、三维全心与虚拟配伍实验</title>
 <link rel="icon" href="./logo.svg"><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./points.css"><link rel="stylesheet" href="./surface.css">
+<link rel="stylesheet" href="./experiment.css">
 </head>
 <body>
 <header><div class="wrap bar">
   <div class="brand"><img width="35" height="35" src="./logo.svg" alt="">Tongue<span>2</span>Heart</div>
-  <nav><button id="about"><i data-icon="book"></i>方法与结果</button>
+  <nav><a class="herbLink" href="./herbs.html">本草实验</a><button id="about"><i data-icon="book"></i>方法与结果</button>
   <a href="https://github.com/samsara59/Tongue2Heart" target="_blank" rel="noopener noreferrer"><i data-icon="git"></i>GitHub<i data-icon="arrow"></i></a></nav>
 </div></header>
 <main class="wrap">
 <div class="intro"><div><div class="eyebrow">WHOLE HEART <span>/</span> 06</div>
-<h1>舌象与全心形态对照</h1>
-<p>在同一颗生成心脏上查看齿痕凹凸、中央裂纹的转角变化和平均心脏线框。无同人配对，不能据此判断真实心脏缺陷。</p></div>
+<h1>从舌象到全心空间实验</h1>
+<p>对照齿痕、中央裂纹和平均心脏，再用同一张网格模拟局部损伤。没有同人配对，不能据此诊断。</p></div>
+<a id="toExperiment" href="#experiment">模拟损伤与配伍学习 ↓</a>
 </div>
 <section class="selection" aria-label="本图方向优选">
   <div><h2 id="ranking">正在比较四个方向…</h2><p id="rankingNote">使用同一张舌照和零噪声输入评分。</p></div>
@@ -141,6 +143,88 @@
   <p class="note">按结构的平均顶点距离排序，可点选查看。P95 是 383 例训练网格中各对应顶点距均值的第 95 百分位。颜色表示相对距离，不能判断病变或缺陷。</p>
 </section>
 </aside></div>
+<section id="experiment" aria-label="全心空间虚拟实验">
+  <div class="expHead">
+    <div><div class="eyebrow">VIRTUAL LAB　 /　 仅限方法研究</div>
+    <h2>局部损伤与配伍学习</h2><p id="expOrigin">等待上方生成全心模型…</p></div>
+    <a href="#ranking">↑ 返回舌象与全心合图</a>
+  </div>
+  <div class="expNotice">这里人为加入一块虚拟损伤。标记只提供坐标，得分只表示模拟缺口减少的比例。模型没有识别真实病灶或验证中药疗效，请勿据此用药。</div>
+  <div id="expReady" hidden>
+    <div class="expControls">
+      <label>舌面标记<select id="expPoint"></select></label>
+      <label>心脏结构<select id="expPart"></select></label>
+      <label>位置<select id="expZone"></select></label>
+      <label>虚拟机制<select id="expEffect"><option value="unit">到达可填补缺口</option><option value="none">到达无修复作用</option></select></label>
+      <button id="expRun">施加损伤并学习</button>
+    </div>
+    <div class="expGrid">
+      <div class="expLeft">
+        <div class="expMap">
+          <div class="expInline"><b id="expSite"></b><button data-ui="home">复位</button></div>
+          <canvas data-ui="heart" id="expCanvas" aria-label="在同一张生成心脏网格上点击选点，拖动旋转"></canvas>
+          <div class="expInline"><label><input data-ui="isolate" type="checkbox" checked> 聚焦结构</label><small>点击选点 · 拖动旋转 · 滚轮缩放</small></div>
+        </div>
+        <div class="expTabs"><button data-map="start">初始损伤</button><button data-map="remain">剩余缺口</button><button data-map="arrival">到达分布</button><button data-map="change">已填补</button></div>
+        <div class="expInline expScale"><span>0</span><i id="expGradient"></i><span id="expLimit"></span></div>
+        <p id="expCoords"></p>
+        <div id="expPlay" hidden>
+          <div class="expInline"><button id="expAnimate">回放</button><input type="range" id="expTime" min="0" aria-label="模拟步数"><output id="expStep"></output></div>
+          <div id="expBody"></div>
+          <p>显示累计投入占总预算的去向。心脏未消耗的部分回流至下一步，周边组织暂存。每一步都检查总量。</p>
+        </div>
+      </div>
+      <div class="expRight" aria-live="polite">
+        <div id="expEmpty">
+          <h3>用这个位置做一次虚拟实验</h3>
+          <ol><li>选一个舌面标记，或在心脏上直接点击。白点是中心，红色是待模拟的区域。</li>
+          <li>按下「施加损伤并学习」，在四组虚拟心动中比较符合规则的组合与释放时机。</li>
+          <li>在第五组检验策略。切换对照，观察哪些改变来自包裹、引导或最初的修复假设。</li></ol>
+          <button id="expBegin">运行当前位置的实验 →</button>
+        </div>
+        <div id="expResult" hidden>
+          <div class="expInline"><b>留出场景 · 虚拟缺口减少</b><button id="expSave">导出实验记录 ↓</button></div>
+          <div class="expScore"><strong id="expScore"></strong><div><b id="expChoice"></b><p id="expLearn"></p></div></div>
+          <label class="expInline">回放策略<select id="expPolicy"></select></label>
+          <div class="expPlot"><svg id="expChart" viewBox="0 0 460 94" role="img" aria-label="模拟填补比例随步骤的变化"></svg><p id="expCaption"></p></div>
+          <h3>逐个移除角色 <small>固定同一组三角色策略</small></h3>
+          <p id="expABC"></p><div id="expBars"></div>
+          <p id="expCompare"></p>
+          <details><summary>查看全部策略和对应的本草条目</summary>
+            <p>同一标签下的材料共用同一结果，无法分辨真实药效。名称只标识档案来源，组合未经安全性及有效性检验。</p>
+            <div id="expTable"></div>
+          </details>
+        </div>
+      </div>
+    </div>
+    <div class="expRules">
+      <h3>先按配伍原则筛选，再学习组合</h3>
+      <div class="expRoles" id="expRoles"></div>
+      <div id="expHerb" hidden></div>
+      <p>君臣佐使强调主次与分工。此处用君、臣佐、使类比三个实验角色。七情包括单行、相须、相使、相畏、相杀、相恶、相反。没有实证时不赋予增效或减毒。真实应用还需辨证和专业审核。</p>
+      <details><summary>展开筛选规则、转移假设与原始出处</summary>
+        <p>先限定药材、部位和炮制条目，排除风险标记，要求来源齐全、同一条目不重复占位。A 必选，B、C 可省略。只在消融对照允许缺少 A。核对所引十八反、十九畏的名称，未覆盖异名、全部相恶关系或个体禁忌。未知关系只允许作为符号实验，无法证明配伍安全。</p>
+        <p>联合网络输出四腔容积和动物组织分布预测。这里把二者归一化成虚拟时钟和分配权重，按相对进度对齐。其他结构借用最近心腔的时钟。各研究的时间、物种和材料不同，本实验没有用这些数据估算所列药物的疗效。</p>
+        <p>用网格平均间距的三倍作为范围，沿表面距离向外递减。假定一次实验投入相当于全心面积的符号量。每一步等量投入，B 暂存到选定时隙，C 按坐标偏向指定方向，B 与 C 同在时只在该方向半区分配。每个到达单位最多填一个缺口单位。可改选无修复假设检验。按面积加权，以缺口减少比例作为唯一回报。</p>
+        <p id="expRefs"></p>
+      </details>
+      <details id="expEvidence">
+        <summary>核查这个顶点的实测证据和联合模型误差</summary>
+        <p id="localStatus" role="status"></p>
+        <p>以下验证独立于虚拟搜索。实验中的 A、B、C 只是材料编号，不赋予药效。切换本地实验位置将同步选点，清除此前的虚拟策略。</p>
+        <label>可选 · 读取本机联合验证报告 <input id="siteFile" type="file" accept=".json,application/json"></label>
+        <p id="localNote">仅在浏览器中读取 private/world.json。无需报告也能完成上方模拟。</p>
+        <div id="localControls" hidden>
+          <div class="expControls"><select id="block" aria-label="匹配位置"></select><select id="measure" aria-label="观测终点"></select><select id="contrast" aria-label="组合对照"></select><button id="forget">清除本地报告</button></div>
+          <div id="localChart"></div>
+        </div>
+        <b id="coverage"></b>
+        <div class="expScroll"><table><thead><tr><th>留出任务</th><th>训练 / 验证 / 测试</th><th>联合训练</th><th>独立训练</th><th>切断回传</th><th>训练均值</th></tr></thead><tbody id="compareWorld"></tbody></table></div>
+        <p id="validationNote"></p>
+      </details>
+    </div>
+  </div>
+</section>
 <section class="results">
   <div class="section-title"><h2>四项舌面特征</h2><span class="tag" id="tag">示例参数</span></div>
   <div class="row"><i data-icon="outline"></i><div><b>整体轮廓</b><small>舌体宽高比</small></div><strong id="ratio">—</strong></div>
